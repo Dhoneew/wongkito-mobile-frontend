@@ -1,11 +1,11 @@
-
 import 'package:flutter/material.dart';
 
-import 'screens/splash/splash_screen.dart';
-import 'screens/home/dashboard_screen.dart';
-import 'screens/menu/menu_screen.dart';
-import 'screens/orders/orders_screen.dart';
-import 'screens/profile/profile_screen.dart';
+import 'theme/wkm_style.dart';
+import 'features/splash/views/splash_screen.dart';
+import 'features/dashboard/views/dashboard_screen.dart';
+import 'features/menu/views/menu_screen.dart';
+import 'features/orders/views/orders_screen.dart';
+import 'features/profile/views/profile_screen.dart';
 import 'widgets/bottom_nav.dart';
 
 void main() {
@@ -21,7 +21,12 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'WKM',
       theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFAF9F9),
+        scaffoldBackgroundColor: WkmColors.background,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: WkmColors.orange,
+          surface: WkmColors.background,
+        ),
+        fontFamily: 'Inter',
         useMaterial3: true,
       ),
       home: const SplashScreen(),
@@ -32,10 +37,7 @@ class MyApp extends StatelessWidget {
 class MainNavigation extends StatefulWidget {
   final int initialIndex;
 
-  const MainNavigation({
-    super.key,
-    this.initialIndex = 0,
-  });
+  const MainNavigation({super.key, this.initialIndex = 0});
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -50,27 +52,28 @@ class _MainNavigationState extends State<MainNavigation> {
     selectedIndex = widget.initialIndex;
   }
 
-  final List<Widget> pages = const [
-    DashboardScreen(),
-    MenuScreen(),
-    OrdersScreen(),
-    ProfileScreen(),
-  ];
+  void _selectTab(int index) {
+    if (selectedIndex == index) return;
+    setState(() => selectedIndex = index);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: selectedIndex,
-        children: pages,
+    final pages = <Widget>[
+      DashboardScreen(
+        onOpenMenu: () => _selectTab(1),
+        onNavigateTab: _selectTab,
       ),
+      const MenuScreen(showBackButton: false),
+      const OrdersScreen(),
+      ProfileScreen(onNavigateTab: _selectTab),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(index: selectedIndex, children: pages),
       bottomNavigationBar: WkmBottomNav(
         selectedIndex: selectedIndex,
-        onTap: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
+        onTap: _selectTab,
       ),
     );
   }
