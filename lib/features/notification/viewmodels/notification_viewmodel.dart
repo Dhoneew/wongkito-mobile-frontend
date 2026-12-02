@@ -9,8 +9,9 @@ class NotificationViewModel extends ChangeNotifier {
   NotificationViewModel(this.repository);
 
   /// Status "dibaca" dipertahankan selama aplikasi berjalan.
-  static final NotificationViewModel shared =
-      NotificationViewModel(NotificationRepository());
+  static final NotificationViewModel shared = NotificationViewModel(
+    NotificationRepository(),
+  );
 
   List<NotificationModel> _notifications = [];
 

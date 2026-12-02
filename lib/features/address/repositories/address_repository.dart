@@ -2,15 +2,15 @@ import '../models/address.dart';
 
 class AddressRepository {
   static List<Address> _defaultAddresses() => [
-        const Address(
-          id: '1',
-          recipientName: 'Valentino',
-          phoneNumber: '081234567890',
-          fullAddress: 'Malang, Jawa Timur',
-          label: 'Rumah',
-          isPrimary: true,
-        ),
-      ];
+    const Address(
+      id: '1',
+      recipientName: 'Valentino',
+      phoneNumber: '081234567890',
+      fullAddress: 'Malang, Jawa Timur',
+      label: 'Rumah',
+      isPrimary: true,
+    ),
+  ];
 
   List<Address> _addresses = _defaultAddresses();
 

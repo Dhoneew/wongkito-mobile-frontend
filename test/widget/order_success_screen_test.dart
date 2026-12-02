@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/orders/order_success_screen.dart';
+import 'package:mobile_user/features/orders/views/order_success_screen.dart';
 
 void main() {
-  testWidgets('halaman sukses menampilkan ringkasan pesanan yang baru dibuat',
-      (tester) async {
+  testWidgets('halaman sukses menampilkan ringkasan pesanan yang baru dibuat', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     store.setPaymentMethod('Bayar Kasir (Cash / Tunai)');
     store.addItem(
@@ -29,7 +30,9 @@ void main() {
 
     expect(find.text('Pesanan Berhasil Dibuat!'), findsOneWidget);
     expect(
-      find.text('Pesananmu sudah kami terima. Bayar di kasir saat mengambil pesanan.'),
+      find.text(
+        'Pesananmu sudah kami terima. Bayar di kasir saat mengambil pesanan.',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('#$orderId'), findsWidgets);
@@ -40,8 +43,9 @@ void main() {
     expect(find.text('Kembali ke Home'), findsOneWidget);
   });
 
-  testWidgets('sukses QRIS memakai judul pembayaran setelah dikonfirmasi',
-      (tester) async {
+  testWidgets('sukses QRIS memakai judul pembayaran setelah dikonfirmasi', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     store.setPaymentMethod('QRIS');
     store.addItem(
@@ -65,7 +69,9 @@ void main() {
 
     expect(find.text('Pembayaran Berhasil'), findsOneWidget);
     expect(
-      find.text('Pembayaran simulasi sudah dikonfirmasi. Pesananmu siap disiapkan.'),
+      find.text(
+        'Pembayaran simulasi sudah dikonfirmasi. Pesananmu siap disiapkan.',
+      ),
       findsOneWidget,
     );
     expect(find.text('QRIS (Simulasi)'), findsOneWidget);

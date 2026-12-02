@@ -15,8 +15,8 @@ class MenuDetailViewModel extends ChangeNotifier {
     required this.basePrice,
     String? orderType,
     String? tableNumber,
-  })  : _orderType = orderType ?? 'Dine-in (Makan di Tempat)',
-        _tableNumber = tableNumber ?? 'Meja 05';
+  }) : _orderType = orderType ?? 'Dine-in (Makan di Tempat)',
+       _tableNumber = tableNumber ?? 'Meja 05';
 
   String? get sugarLevel => _sugarLevel;
   bool? get extraShot => _extraShot;

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/menu/menu_detail_screen.dart';
+import 'package:mobile_user/features/menu/views/menu_detail_screen.dart';
 import 'package:mobile_user/widgets/cart_icon.dart';
 
 void clearCart() {
@@ -15,8 +15,9 @@ void clearCart() {
 void main() {
   setUp(clearCart);
 
-  testWidgets('Tambah ke Keranjang hanya menyimpan item dan tetap di detail',
-      (tester) async {
+  testWidgets('Tambah ke Keranjang hanya menyimpan item dan tetap di detail', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     expect(store.cart, isEmpty);
 
@@ -88,9 +89,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: WkmCartIcon(onPressed: () {}),
-        ),
+        home: Scaffold(body: WkmCartIcon(onPressed: () {})),
       ),
     );
 

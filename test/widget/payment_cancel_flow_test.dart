@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/orders/payment_screen.dart';
+import 'package:mobile_user/features/orders/views/payment_screen.dart';
 
 CartItem _item() {
   return CartItem(
@@ -17,8 +17,9 @@ CartItem _item() {
 }
 
 void main() {
-  testWidgets('QRIS memakai total order nyata dan batal mengembalikan item',
-      (tester) async {
+  testWidgets('QRIS memakai total order nyata dan batal mengembalikan item', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     for (final item in List<CartItem>.from(store.cart)) {
       store.removeItem(item);
@@ -37,10 +38,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: PaymentCodeScreen(
-          orderId: orderId,
-          totalAmount: order.price,
-        ),
+        home: PaymentCodeScreen(orderId: orderId, totalAmount: order.price),
       ),
     );
     await tester.pumpAndSettle();

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/orders/cart_screen.dart';
+import 'package:mobile_user/features/orders/views/cart_screen.dart';
 
 CartItem _item(String name, int price, int quantity) {
   return CartItem(
@@ -17,8 +17,9 @@ CartItem _item(String name, int price, int quantity) {
 }
 
 void main() {
-  testWidgets('Cart mengatur qty/hapus/total dan checkout hanya dari Cart',
-      (tester) async {
+  testWidgets('Cart mengatur qty/hapus/total dan checkout hanya dari Cart', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     final first = _item('Kopi Susu', 18000, 2);
     final second = _item('Matcha Latte', 15000, 1);
@@ -57,7 +58,9 @@ void main() {
 
     // Snackbar hapus sengaja bertahan lebih lama karena ada aksi Urungkan.
     // Tutup secara eksplisit supaya tidak menutup CTA di bawahnya.
-    final messenger = ScaffoldMessenger.of(tester.element(find.byType(CartScreen)));
+    final messenger = ScaffoldMessenger.of(
+      tester.element(find.byType(CartScreen)),
+    );
     messenger.hideCurrentSnackBar();
     await tester.pumpAndSettle();
 

@@ -1,12 +1,11 @@
-
 import 'package:flutter/material.dart';
 
 import 'theme/wkm_style.dart';
-import 'screens/splash/splash_screen.dart';
-import 'screens/home/dashboard_screen.dart';
-import 'screens/menu/menu_screen.dart';
-import 'screens/orders/orders_screen.dart';
-import 'screens/profile/profile_screen.dart';
+import 'features/splash/views/splash_screen.dart';
+import 'features/dashboard/views/dashboard_screen.dart';
+import 'features/menu/views/menu_screen.dart';
+import 'features/orders/views/orders_screen.dart';
+import 'features/profile/views/profile_screen.dart';
 import 'widgets/bottom_nav.dart';
 
 void main() {
@@ -38,10 +37,7 @@ class MyApp extends StatelessWidget {
 class MainNavigation extends StatefulWidget {
   final int initialIndex;
 
-  const MainNavigation({
-    super.key,
-    this.initialIndex = 0,
-  });
+  const MainNavigation({super.key, this.initialIndex = 0});
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -74,10 +70,7 @@ class _MainNavigationState extends State<MainNavigation> {
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: selectedIndex,
-        children: pages,
-      ),
+      body: IndexedStack(index: selectedIndex, children: pages),
       bottomNavigationBar: WkmBottomNav(
         selectedIndex: selectedIndex,
         onTap: _selectTab,

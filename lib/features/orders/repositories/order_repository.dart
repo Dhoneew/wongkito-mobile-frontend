@@ -278,8 +278,7 @@ class OrderRepository {
       note: _kitchenNote,
       // QRIS baru dibuat di checkout dan menunggu konfirmasi simulasi.
       // Metode lain dianggap lunas saat pesanan dibuat.
-      paymentStatus:
-          _paymentMethod == 'QRIS' ? 'Menunggu Pembayaran' : 'Lunas',
+      paymentStatus: _paymentMethod == 'QRIS' ? 'Menunggu Pembayaran' : 'Lunas',
       details: _cart.map((item) {
         return {
           'menuName': item.menuName,
@@ -351,9 +350,14 @@ class OrderRepository {
       return;
     }
 
-    final sampleIndex = _sampleOrders.indexWhere((order) => order.id == orderId);
+    final sampleIndex = _sampleOrders.indexWhere(
+      (order) => order.id == orderId,
+    );
     if (sampleIndex != -1) {
-      _sampleOrders[sampleIndex] = _withStatus(_sampleOrders[sampleIndex], newStatus);
+      _sampleOrders[sampleIndex] = _withStatus(
+        _sampleOrders[sampleIndex],
+        newStatus,
+      );
     }
   }
 

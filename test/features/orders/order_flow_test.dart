@@ -27,24 +27,27 @@ void main() {
       expect(orderId, isNull);
     });
 
-    test('cancelOrder mengembalikan item ke keranjang dan menghapus pesanan', () {
-      final repository = OrderRepository();
-      repository.setKitchenNote('Tanpa sambal');
-      repository.addItem(createItem());
-      final orderId = repository.checkout();
+    test(
+      'cancelOrder mengembalikan item ke keranjang dan menghapus pesanan',
+      () {
+        final repository = OrderRepository();
+        repository.setKitchenNote('Tanpa sambal');
+        repository.addItem(createItem());
+        final orderId = repository.checkout();
 
-      expect(orderId, isNotNull);
-      expect(repository.cart, isEmpty);
-      expect(repository.kitchenNote, isEmpty);
+        expect(orderId, isNotNull);
+        expect(repository.cart, isEmpty);
+        expect(repository.kitchenNote, isEmpty);
 
-      final cancelled = repository.cancelOrder(orderId!);
+        final cancelled = repository.cancelOrder(orderId!);
 
-      expect(cancelled, isTrue);
-      expect(repository.orders, isEmpty);
-      expect(repository.cart, hasLength(1));
-      expect(repository.cart.first.note, 'Es sedikit');
-      expect(repository.kitchenNote, 'Tanpa sambal');
-    });
+        expect(cancelled, isTrue);
+        expect(repository.orders, isEmpty);
+        expect(repository.cart, hasLength(1));
+        expect(repository.cart.first.note, 'Es sedikit');
+        expect(repository.kitchenNote, 'Tanpa sambal');
+      },
+    );
 
     test('cancelOrder menolak pesanan yang sudah selesai', () {
       final repository = OrderRepository();
@@ -205,31 +208,34 @@ void main() {
       expect(repository.cart, isEmpty);
     });
 
-    test('tab riwayat menemukan pesanan selesai dan memisahkan yang diproses', () {
-      final repository = OrderRepository();
-      final viewModel = OrderViewModel(repository);
-      repository.addItem(createItem());
-      final orderId = repository.checkout()!;
-      repository.updateOrderStatus(orderId, 'Selesai');
+    test(
+      'tab riwayat menemukan pesanan selesai dan memisahkan yang diproses',
+      () {
+        final repository = OrderRepository();
+        final viewModel = OrderViewModel(repository);
+        repository.addItem(createItem());
+        final orderId = repository.checkout()!;
+        repository.updateOrderStatus(orderId, 'Selesai');
 
-      viewModel.selectOrderTab(1);
-      expect(
-        viewModel.visibleOrders.map((order) => order.id),
-        contains(orderId),
-      );
-      expect(viewModel.historyCount, 5);
+        viewModel.selectOrderTab(1);
+        expect(
+          viewModel.visibleOrders.map((order) => order.id),
+          contains(orderId),
+        );
+        expect(viewModel.historyCount, 5);
 
-      viewModel.selectOrderTab(0);
-      expect(
-        viewModel.visibleOrders.map((order) => order.id),
-        isNot(contains(orderId)),
-      );
-      expect(
-        viewModel.visibleOrders.map((order) => order.id),
-        contains('WK-001'),
-      );
-      expect(viewModel.getOrderById(orderId)?.id, orderId);
-      expect(viewModel.getOrderById('WK-011')?.status, 'Selesai');
-    });
+        viewModel.selectOrderTab(0);
+        expect(
+          viewModel.visibleOrders.map((order) => order.id),
+          isNot(contains(orderId)),
+        );
+        expect(
+          viewModel.visibleOrders.map((order) => order.id),
+          contains('WK-001'),
+        );
+        expect(viewModel.getOrderById(orderId)?.id, orderId);
+        expect(viewModel.getOrderById('WK-011')?.status, 'Selesai');
+      },
+    );
   });
 }

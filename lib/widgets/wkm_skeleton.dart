@@ -75,58 +75,58 @@ class WkmMenuDetailSkeleton extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            WkmSkeletonBox(height: 200, radius: 12),
-            SizedBox(height: 12),
-            _SkeletonCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  WkmSkeletonBox(width: 190, height: 19),
-                  SizedBox(height: 8),
-                  WkmSkeletonBox(width: 110, height: 16),
-                  SizedBox(height: 8),
-                  WkmSkeletonBox(height: 11),
-                  SizedBox(height: 6),
-                  WkmSkeletonBox(width: 220, height: 11),
-                ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              WkmSkeletonBox(height: 200, radius: 12),
+              SizedBox(height: 12),
+              _SkeletonCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    WkmSkeletonBox(width: 190, height: 19),
+                    SizedBox(height: 8),
+                    WkmSkeletonBox(width: 110, height: 16),
+                    SizedBox(height: 8),
+                    WkmSkeletonBox(height: 11),
+                    SizedBox(height: 6),
+                    WkmSkeletonBox(width: 220, height: 11),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(height: 10),
-            _SkeletonOptionSection(optionCount: 3),
-            SizedBox(height: 10),
-            _SkeletonOptionSection(optionCount: 2),
-            SizedBox(height: 10),
-            _SkeletonOptionSection(optionCount: 1),
-            SizedBox(height: 10),
-            _SkeletonOptionSection(optionCount: 2),
-            SizedBox(height: 10),
-            _SkeletonCard(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  WkmSkeletonBox(width: 90, height: 14),
-                  WkmSkeletonBox(width: 110, height: 42),
-                ],
+              SizedBox(height: 10),
+              _SkeletonOptionSection(optionCount: 3),
+              SizedBox(height: 10),
+              _SkeletonOptionSection(optionCount: 2),
+              SizedBox(height: 10),
+              _SkeletonOptionSection(optionCount: 1),
+              SizedBox(height: 10),
+              _SkeletonOptionSection(optionCount: 2),
+              SizedBox(height: 10),
+              _SkeletonCard(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    WkmSkeletonBox(width: 90, height: 14),
+                    WkmSkeletonBox(width: 110, height: 42),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(height: 10),
-            _SkeletonCard(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  WkmSkeletonBox(width: 100, height: 12),
-                  WkmSkeletonBox(width: 70, height: 14),
-                ],
+              SizedBox(height: 10),
+              _SkeletonCard(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    WkmSkeletonBox(width: 100, height: 12),
+                    WkmSkeletonBox(width: 70, height: 14),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(height: 12),
-            WkmSkeletonBox(height: 48, radius: 8),
-            SizedBox(height: 16),
-          ],
+              SizedBox(height: 12),
+              WkmSkeletonBox(height: 48, radius: 8),
+              SizedBox(height: 16),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -253,9 +253,7 @@ class WkmBannerSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const WkmShimmer(
-      child: WkmSkeletonBox(height: 165, radius: 12),
-    );
+    return const WkmShimmer(child: WkmSkeletonBox(height: 165, radius: 12));
   }
 }
 

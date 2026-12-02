@@ -28,8 +28,7 @@ class TrackingViewModel extends ChangeNotifier {
   }
 
   /// Hanya pesanan yang dibuat dalam sesi ini yang bisa disimulasikan.
-  bool get isLiveOrder =>
-      repository.orders.any((item) => item.id == orderId);
+  bool get isLiveOrder => repository.orders.any((item) => item.id == orderId);
 
   String get status => order?.status ?? 'Pesanan Tidak Ditemukan';
 

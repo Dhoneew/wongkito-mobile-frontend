@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/orders/checkout_screen.dart';
+import 'package:mobile_user/features/orders/views/checkout_screen.dart';
 
 CartItem _item() {
   return CartItem(
@@ -19,18 +19,21 @@ CartItem _item() {
 void main() {
   final store = OrderStore.instance;
 
-  testWidgets('checkout kosong menampilkan empty state dan tidak membuat pesanan',
-      (tester) async {
-    expect(store.cart, isEmpty);
+  testWidgets(
+    'checkout kosong menampilkan empty state dan tidak membuat pesanan',
+    (tester) async {
+      expect(store.cart, isEmpty);
 
-    await tester.pumpWidget(const MaterialApp(home: CheckoutScreen()));
+      await tester.pumpWidget(const MaterialApp(home: CheckoutScreen()));
 
-    expect(find.text('Belum ada yang di-checkout'), findsOneWidget);
-    expect(find.textContaining('Buat Pesanan'), findsNothing);
-  });
+      expect(find.text('Belum ada yang di-checkout'), findsOneWidget);
+      expect(find.textContaining('Buat Pesanan'), findsNothing);
+    },
+  );
 
-  testWidgets('checkout cash menyimpan catatan dan membuka halaman sukses',
-      (tester) async {
+  testWidgets('checkout cash menyimpan catatan dan membuka halaman sukses', (
+    tester,
+  ) async {
     store.setPaymentMethod('Bayar Kasir (Cash / Tunai)');
     store.setKitchenNote('Tanpa sambal');
     store.addItem(_item());
@@ -57,10 +60,7 @@ void main() {
     expect(store.orders.length, ordersBefore + 1);
     expect(store.cart, isEmpty);
     expect(find.text('Pesanan Berhasil Dibuat!'), findsOneWidget);
-    expect(
-      find.text('Bayar Kasir (Cash / Tunai)'),
-      findsOneWidget,
-    );
+    expect(find.text('Bayar Kasir (Cash / Tunai)'), findsOneWidget);
     expect(find.textContaining('Kode Pembayaran'), findsNothing);
   });
 

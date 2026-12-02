@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile_user/screens/home/search_screen.dart';
+import 'package:mobile_user/features/search/views/search_screen.dart';
 
 Future<void> _openFilter(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Filter pencarian'));
@@ -15,8 +15,9 @@ Future<void> _apply(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('ikon filter membuka bottom sheet di halaman Search yang sama',
-      (tester) async {
+  testWidgets('ikon filter membuka bottom sheet di halaman Search yang sama', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
 
     await _openFilter(tester);
@@ -34,8 +35,9 @@ void main() {
     expect(find.byType(SearchScreen), findsOneWidget);
   });
 
-  testWidgets('filter dikombinasikan, query dipertahankan, reset ke default',
-      (tester) async {
+  testWidgets('filter dikombinasikan, query dipertahankan, reset ke default', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
     final field = find.byType(TextField);
 
@@ -71,8 +73,9 @@ void main() {
     expect(find.text('Matcha'), findsWidgets);
   });
 
-  testWidgets('Terapkan langsung mengurutkan hasil di halaman yang sama',
-      (tester) async {
+  testWidgets('Terapkan langsung mengurutkan hasil di halaman yang sama', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
 
     await tester.enterText(find.byType(TextField), '');

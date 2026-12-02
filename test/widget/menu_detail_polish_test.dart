@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/menu/menu_detail_screen.dart';
-import 'package:mobile_user/screens/orders/cart_screen.dart';
+import 'package:mobile_user/features/menu/views/menu_detail_screen.dart';
+import 'package:mobile_user/features/orders/views/cart_screen.dart';
 import 'package:mobile_user/widgets/wkm_skeleton.dart';
 
 void _clearCart() {
@@ -65,7 +65,9 @@ Future<void> _tapQuantity(WidgetTester tester, IconData icon) async {
 void main() {
   setUp(_clearCart);
 
-  testWidgets('skeleton detail menggantikan konten tanpa spinner', (tester) async {
+  testWidgets('skeleton detail menggantikan konten tanpa spinner', (
+    tester,
+  ) async {
     await _pumpDetail(tester, isLoading: true);
 
     expect(find.byType(WkmMenuDetailSkeleton), findsOneWidget);
@@ -77,7 +79,9 @@ void main() {
     expect(find.text('Tambah ke Keranjang'), findsOneWidget);
   });
 
-  testWidgets('error state menampilkan pesan dan tombol Coba Lagi', (tester) async {
+  testWidgets('error state menampilkan pesan dan tombol Coba Lagi', (
+    tester,
+  ) async {
     var retried = false;
     await _pumpDetail(
       tester,
@@ -94,40 +98,47 @@ void main() {
     expect(retried, isTrue);
   });
 
-  testWidgets('validasi menampilkan petunjuk inline dekat pilihan yang kosong',
-      (tester) async {
-    await _pumpDetail(tester);
-    await _tapQuantity(tester, Icons.add);
+  testWidgets(
+    'validasi menampilkan petunjuk inline dekat pilihan yang kosong',
+    (tester) async {
+      await _pumpDetail(tester);
+      await _tapQuantity(tester, Icons.add);
 
-    await tester.ensureVisible(find.text('Tambah ke Keranjang'));
-    await tester.tap(find.text('Tambah ke Keranjang'));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Tambah ke Keranjang'));
+      await tester.tap(find.text('Tambah ke Keranjang'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Pilih level gula untuk melanjutkan.'), findsOneWidget);
-    expect(
-      find.textContaining('Silakan pilih level gula'),
-      findsOneWidget,
-    );
+      expect(find.text('Pilih level gula untuk melanjutkan.'), findsOneWidget);
+      expect(find.textContaining('Silakan pilih level gula'), findsOneWidget);
 
-    await tester.tap(find.text('Normal (100%)'));
-    await tester.pumpAndSettle();
-    expect(find.text('Pilih level gula untuk melanjutkan.'), findsNothing);
+      await tester.tap(find.text('Normal (100%)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pilih level gula untuk melanjutkan.'), findsNothing);
 
-    ScaffoldMessenger.of(tester.element(find.byType(MenuDetailScreen)))
-        .hideCurrentSnackBar();
-    await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(MenuDetailScreen)))
+          .hideCurrentSnackBar();
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Tambah ke Keranjang'));
-    await tester.tap(find.text('Tambah ke Keranjang'));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Tambah ke Keranjang'));
+      await tester.tap(find.text('Tambah ke Keranjang'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Pilih suhu penyajian untuk melanjutkan.'), findsOneWidget);
+      expect(
+        find.text('Pilih suhu penyajian untuk melanjutkan.'),
+        findsOneWidget,
+      );
 
-    await _tapOption(tester, 'Ice (Dingin)');
-    expect(find.text('Pilih suhu penyajian untuk melanjutkan.'), findsNothing);
-  });
+      await _tapOption(tester, 'Ice (Dingin)');
+      expect(
+        find.text('Pilih suhu penyajian untuk melanjutkan.'),
+        findsNothing,
+      );
+    },
+  );
 
-  testWidgets('quantity 0 menonaktifkan tombol, 1 dan lebih aktif', (tester) async {
+  testWidgets('quantity 0 menonaktifkan tombol, 1 dan lebih aktif', (
+    tester,
+  ) async {
     await _pumpDetail(tester);
     final button = find.widgetWithText(ElevatedButton, 'Tambah ke Keranjang');
 
@@ -143,58 +154,64 @@ void main() {
     expect(find.text('Rp36.000'), findsWidgets);
   });
 
-  testWidgets('extra shot mengubah unit price, ringkasan, dan subtotal realtime',
-      (tester) async {
-    await _pumpDetail(tester);
-    await _tapQuantity(tester, Icons.add);
+  testWidgets(
+    'extra shot mengubah unit price, ringkasan, dan subtotal realtime',
+    (tester) async {
+      await _pumpDetail(tester);
+      await _tapQuantity(tester, Icons.add);
 
-    expect(find.textContaining('Extra Shot'), findsWidgets);
-    await _tapOption(tester, 'Extra Shot (+Rp5.000)');
+      expect(find.textContaining('Extra Shot'), findsWidgets);
+      await _tapOption(tester, 'Extra Shot (+Rp5.000)');
 
-    expect(find.text('Rp23.000'), findsWidgets);
-    expect(find.textContaining('Extra Shot'), findsWidgets);
+      expect(find.text('Rp23.000'), findsWidgets);
+      expect(find.textContaining('Extra Shot'), findsWidgets);
 
-    await _tapOption(tester, 'Tidak');
-    await tester.pumpAndSettle();
+      await _tapOption(tester, 'Tidak');
+      await tester.pumpAndSettle();
 
-    expect(find.text('Rp23.000'), findsNothing);
-    expect(find.text('Rp18.000'), findsWidgets);
-  });
+      expect(find.text('Rp23.000'), findsNothing);
+      expect(find.text('Rp18.000'), findsWidgets);
+    },
+  );
 
-  testWidgets('tambah ke keranjang with customisasi tetap di detail dan snackbar '
-      'memiliki aksi Lihat Keranjang', (tester) async {
-    final store = OrderStore.instance;
-    await _pumpDetail(tester);
+  testWidgets(
+    'tambah ke keranjang with customisasi tetap di detail dan snackbar '
+    'memiliki aksi Lihat Keranjang',
+    (tester) async {
+      final store = OrderStore.instance;
+      await _pumpDetail(tester);
 
-    await _tapOption(tester, 'Less Sugar (50%)');
-    await _tapOption(tester, 'Extra Shot (+Rp5.000)');
-    await _tapOption(tester, 'Ice (Dingin)');
-    await _tapQuantity(tester, Icons.add);
-    await _tapQuantity(tester, Icons.add);
+      await _tapOption(tester, 'Less Sugar (50%)');
+      await _tapOption(tester, 'Extra Shot (+Rp5.000)');
+      await _tapOption(tester, 'Ice (Dingin)');
+      await _tapQuantity(tester, Icons.add);
+      await _tapQuantity(tester, Icons.add);
 
-    await tester.tap(find.text('Tambah ke Keranjang'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Tambah ke Keranjang'));
+      await tester.pumpAndSettle();
 
-    expect(store.cart, hasLength(1));
-    expect(store.cart.first.sugarLevel, 'Less Sugar (50%)');
-    expect(store.cart.first.extraShot, isTrue);
-    expect(store.cart.first.temperature, 'Ice (Dingin)');
-    expect(store.cart.first.quantity, 2);
-    expect(store.cart.first.subtotal, 46000);
+      expect(store.cart, hasLength(1));
+      expect(store.cart.first.sugarLevel, 'Less Sugar (50%)');
+      expect(store.cart.first.extraShot, isTrue);
+      expect(store.cart.first.temperature, 'Ice (Dingin)');
+      expect(store.cart.first.quantity, 2);
+      expect(store.cart.first.subtotal, 46000);
 
-    expect(
-      find.textContaining('Kopi Susu berhasil ditambahkan ke keranjang'),
-      findsOneWidget,
-    );
-    expect(find.byType(MenuDetailScreen), findsOneWidget);
+      expect(
+        find.textContaining('Kopi Susu berhasil ditambahkan ke keranjang'),
+        findsOneWidget,
+      );
+      expect(find.byType(MenuDetailScreen), findsOneWidget);
 
-    await tester.tap(find.text('Lihat Keranjang'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CartScreen), findsOneWidget);
-  });
+      await tester.tap(find.text('Lihat Keranjang'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CartScreen), findsOneWidget);
+    },
+  );
 
-  testWidgets('menu sama dengan customisasi berbeda tidak tercampur',
-      (tester) async {
+  testWidgets('menu sama dengan customisasi berbeda tidak tercampur', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
     await _pumpDetail(tester);
 
@@ -210,10 +227,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.cart, hasLength(2));
-    expect(
-      store.cart.map((item) => item.sugarLevel).toList(),
-      ['Normal (100%)', 'Less Sugar (50%)'],
-    );
+    expect(store.cart.map((item) => item.sugarLevel).toList(), [
+      'Normal (100%)',
+      'Less Sugar (50%)',
+    ]);
     expect(store.cart.first.temperature, 'Ice (Dingin)');
     expect(store.cart.last.temperature, 'Hot (Panas)');
   });

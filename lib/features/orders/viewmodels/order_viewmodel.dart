@@ -84,8 +84,8 @@ class OrderViewModel extends ChangeNotifier {
     final normalized = value.startsWith('Dine-in')
         ? 'Dine-in'
         : value.startsWith('Take Away')
-            ? 'Take Away'
-            : value;
+        ? 'Take Away'
+        : value;
 
     repository.setOrderType(normalized);
     // Take Away tidak memakai nomor meja. Bersihkan state lama supaya tidak

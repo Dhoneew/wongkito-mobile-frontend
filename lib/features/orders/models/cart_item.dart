@@ -1,4 +1,3 @@
-
 class CartItem {
   final String menuName;
   final String menuImage;

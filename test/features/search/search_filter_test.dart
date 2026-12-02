@@ -34,20 +34,22 @@ void main() {
         sort: 'Harga Termurah',
         priceRange: SearchViewModel.defaultPriceRange,
       );
-      expect(
-        vm.filteredMenus.map((menu) => menu.price).toList(),
-        [18000, 18000, 20000],
-      );
+      expect(vm.filteredMenus.map((menu) => menu.price).toList(), [
+        18000,
+        18000,
+        20000,
+      ]);
 
       vm.applyFilters(
         category: 'Kopi',
         sort: 'Harga Termahal',
         priceRange: SearchViewModel.defaultPriceRange,
       );
-      expect(
-        vm.filteredMenus.map((menu) => menu.price).toList(),
-        [20000, 18000, 18000],
-      );
+      expect(vm.filteredMenus.map((menu) => menu.price).toList(), [
+        20000,
+        18000,
+        18000,
+      ]);
     });
 
     test('reset mengembalikan filter default tanpa menghapus query', () {

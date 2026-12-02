@@ -23,6 +23,7 @@ class AuthViewModel extends ChangeNotifier {
   String? get successMessage => _successMessage;
 
   bool get hasUser => _currentUser != null;
+  bool get hasActiveSession => repository.currentUser != null;
 
   /// Pesan validasi yang dipakai bersama oleh form login, register, dan lupa password.
   String? validateEmail(String value) {

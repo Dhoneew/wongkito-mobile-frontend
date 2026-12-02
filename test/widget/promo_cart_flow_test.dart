@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
-import 'package:mobile_user/screens/home/promo_detail_screen.dart';
+import 'package:mobile_user/features/dashboard/views/promo_detail_screen.dart';
 
 void _clearCart() {
   final store = OrderStore.instance;
@@ -14,8 +14,9 @@ void _clearCart() {
 void main() {
   setUp(_clearCart);
 
-  testWidgets('Ambil Promo hanya masuk keranjang dan tetap di halaman promo',
-      (tester) async {
+  testWidgets('Ambil Promo hanya masuk keranjang dan tetap di halaman promo', (
+    tester,
+  ) async {
     final store = OrderStore.instance;
 
     await tester.pumpWidget(const MaterialApp(home: PromoDetailScreen()));
