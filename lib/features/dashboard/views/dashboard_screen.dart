@@ -13,20 +13,22 @@ import '../../menu/views/menu_screen.dart';
 import '../../notification/views/notification_screen.dart';
 import '../../orders/views/cart_screen.dart';
 import '../../../widgets/cart_icon.dart';
+import '../../../widgets/wkm_network_image.dart';
 import '../../../widgets/wkm_skeleton.dart';
+import '../../menu/models/menu.dart';
+import '../../menu/models/promo.dart';
 
 class DashboardScreen extends StatefulWidget {
   final VoidCallback? onOpenMenu;
   final ValueChanged<int>? onNavigateTab;
-
-  /// Rekomendasi berasal dari data lokal; skeleton hanya dipakai saat caller
-  /// sedang memuat data dari sumber awal.
+  final DashboardRepository? repository;
   final bool isLoading;
 
   const DashboardScreen({
     super.key,
     this.onOpenMenu,
     this.onNavigateTab,
+    this.repository,
     this.isLoading = false,
   });
 
@@ -34,17 +36,18 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   static const Color backgroundColor = WkmColors.background;
   static const Color textColor = WkmColors.dark;
   static const Color orange = WkmColors.orange;
-
-  String selectedCategory = 'Semua';
 
   late final DashboardViewModel viewModel;
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationViewModel.shared.stopPolling();
     viewModel.removeListener(_onViewModelChanged);
     viewModel.dispose();
     super.dispose();
@@ -53,11 +56,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
-    viewModel = DashboardViewModel(DashboardRepository());
+    viewModel = DashboardViewModel(widget.repository ?? DashboardRepository());
     viewModel.addListener(_onViewModelChanged);
-    NotificationViewModel.shared.loadNotifications();
-    AddressViewModel.shared.loadAddresses();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (viewModel.recommendedMenus.isEmpty && viewModel.promos.isEmpty) {
+        viewModel.loadDashboard();
+      }
+      // Ambil rekomendasi AI tersimpan dari PostgreSQL tanpa memanggil Gemini.
+      viewModel.loadLatestAiRecommendations();
+      NotificationViewModel.shared.loadNotifications(silent: true);
+      NotificationViewModel.shared.startPolling();
+      AddressViewModel.shared.loadAddresses();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationViewModel.shared.loadNotifications(silent: true);
+      NotificationViewModel.shared.startPolling();
+    } else {
+      NotificationViewModel.shared.stopPolling();
+    }
   }
 
   void _onViewModelChanged() {
@@ -78,7 +101,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
                 children: [
-                  if (widget.isLoading)
+                  if (widget.isLoading || viewModel.isLoading)
                     const WkmBannerSkeleton()
                   else
                     _buildPromoBanner(context),
@@ -86,7 +109,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildCategories(),
                   const SizedBox(height: 14),
                   _buildRecommendations(context),
-                  _buildAiAssistant(context),
+                  _buildHighlightCard(context),
+                  const SizedBox(height: 14),
+                  _buildAiRecommendationSection(context),
                 ],
               ),
             ),
@@ -137,15 +162,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(width: 4),
                         Flexible(
-                          child: Text(
-                            locationLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 12,
-                              color: textColor,
-                            ),
+                          child: AnimatedBuilder(
+                            animation: AddressViewModel.shared,
+                            builder: (context, _) {
+                              final currentAddresses =
+                                  AddressViewModel.shared.addresses;
+                              final currentPrimary = currentAddresses.isEmpty
+                                  ? null
+                                  : currentAddresses.firstWhere(
+                                      (address) => address.isPrimary,
+                                      orElse: () => currentAddresses.first,
+                                    );
+                              final liveLabel =
+                                  currentPrimary?.fullAddress ?? locationLabel;
+                              return Text(
+                                liveLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 12,
+                                  color: textColor,
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -272,8 +312,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // BANNER PROMO (AYAM GEPREK)
+  // BANNER PROMO (DARI BACKEND /api/customer/promos)
   Widget _buildPromoBanner(BuildContext context) {
+    final promos = viewModel.promos;
+    if (promos.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: WkmColors.softOrange,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: WkmColors.border),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.local_offer_outlined, color: orange, size: 24),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                viewModel.errorMessage ?? 'Belum ada promo aktif saat ini.',
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: textColor,
+                ),
+              ),
+            ),
+            if (viewModel.errorMessage != null)
+              TextButton(
+                onPressed: viewModel.loadDashboard,
+                child: const Text(
+                  'Coba Lagi',
+                  style: TextStyle(color: orange, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final Promo promo = promos.first;
     return Container(
       height: 165,
       clipBehavior: Clip.antiAlias,
@@ -290,8 +367,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset('assets/images/ayam_geprek.png', fit: BoxFit.cover),
-          // Gradient halus bawah agar teks terbaca jelas seperti pada gambar
+          WkmImage(
+            image: promo.image,
+            fit: BoxFit.cover,
+            fallbackIcon: Icons.local_offer,
+            fallbackIconSize: 56,
+          ),
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -299,8 +380,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.transparent,
-                  Colors.black.withValues(alpha: 0.1),
-                  Colors.black.withValues(alpha: 0.65),
+                  Colors.black.withValues(alpha: 0.15),
+                  Colors.black.withValues(alpha: 0.72),
                 ],
               ),
             ),
@@ -311,7 +392,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Tag "PROMO HARI INI"
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
@@ -321,9 +401,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: const Text(
-                    'PROMO HARI INI',
-                    style: TextStyle(
+                  child: Text(
+                    promo.discountPercent > 0
+                        ? 'PROMO HEMAT ${promo.discountPercent}%'
+                        : 'PROMO HARI INI',
+                    style: const TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -331,14 +413,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                 ),
-
-                // Teks Judul & Tombol Promo
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Paket Hemat Kenyang',
-                      style: TextStyle(
+                    Text(
+                      promo.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
@@ -346,9 +428,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    const Text(
-                      'Kombinasi Es Jeruk + Ayam Geprek Sambal Matah Wong Kito.',
-                      style: TextStyle(
+                    Text(
+                      promo.subtitle.isNotEmpty
+                          ? promo.subtitle
+                          : promo.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 11,
                         color: Colors.white,
@@ -362,7 +448,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const PromoDetailScreen(),
+                              builder: (context) =>
+                                  PromoDetailScreen(promo: promo),
                             ),
                           );
                         },
@@ -414,10 +501,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _buildCategoryChip('Semua'),
-              _buildCategoryChip('Kopi'),
-              _buildCategoryChip('Non-Kopi'),
-              _buildCategoryChip('Makanan'),
+              for (final cat in Menu.allCategoryLabels) _buildCategoryChip(cat),
             ],
           ),
         ),
@@ -454,10 +538,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // REKOMENDASI MENU
   Widget _buildRecommendations(BuildContext context) {
-    // Kategori tanpa rekomendasi bukan error: jangan menyisakan judul dan
-    // jarak kosong yang membuat halaman terasa berantakan.
+    // Kategori tanpa menu tetap menampilkan jalan keluar agar pengguna tidak
+    // berhenti di bagian kosong tanpa CTA.
     if (!widget.isLoading && viewModel.recommendedMenus.isEmpty) {
-      return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: WkmColors.border),
+          ),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.restaurant_menu_outlined,
+                color: orange,
+                size: 28,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Belum ada menu di kategori '
+                '${viewModel.selectedCategory == 'Semua' ? 'ini' : viewModel.selectedCategory}.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: WkmColors.muted,
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: () => viewModel.selectCategory('Semua'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: orange,
+                  side: const BorderSide(color: orange),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+                child: const Text('Lihat Semua Kategori'),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return Column(
@@ -511,20 +638,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const WkmDashboardRecommendationSkeleton()
         else
           Row(
-            children: viewModel.recommendedMenus.map((menu) {
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 10),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (int i = 0; i < viewModel.recommendedMenus.length; i++) ...[
+                Expanded(
                   child: _buildMenuCard(
                     context: context,
-                    image: menu.image,
-                    name: menu.name,
-                    price: wkmRupiah(menu.price),
-                    description: menu.description,
+                    menu: viewModel.recommendedMenus[i],
                   ),
                 ),
-              );
-            }).toList(),
+                if (i < viewModel.recommendedMenus.length - 1)
+                  const SizedBox(width: 10),
+              ],
+            ],
           ),
         const SizedBox(height: 14),
       ],
@@ -534,20 +660,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // KARTU MENU (SESUAI GAMBAR)
   Widget _buildMenuCard({
     required BuildContext context,
-    required String image,
-    required String name,
-    required String price,
-    required String description,
+    required Menu menu,
   }) {
+    final name = menu.name;
+    final price = wkmRupiah(menu.price);
+    final image = menu.image;
+    final description = menu.description;
+
     void openDetail() {
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => MenuDetailScreen(
+            menuItemId: menu.id,
             menuName: name,
             menuPrice: price,
             menuImage: image,
             menuDescription: description,
+            stock: menu.stock,
+            isAvailable: menu.isAvailable,
           ),
         ),
       );
@@ -576,7 +707,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               borderRadius: BorderRadius.circular(8),
               child: AspectRatio(
                 aspectRatio: 1.15,
-                child: Image.asset(image, fit: BoxFit.cover),
+                child: WkmImage(image: image, fit: BoxFit.cover),
               ),
             ),
             const SizedBox(height: 8),
@@ -631,19 +762,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // AI ASSISTANT
-  Widget _buildAiAssistant(BuildContext context) {
+  // SOROTAN MENU
+  // Catatan: kartu ini hanya menyorot satu menu dari katalog repository.
+  // Tidak ada statistik penjualan/peringkat yang dibuat-buat.
+  Widget _buildHighlightCard(BuildContext context) {
+    final highlight = viewModel.highlightMenu;
+    if (highlight == null) return const SizedBox.shrink();
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => const MenuDetailScreen(
-              menuName: 'Kopi Susu',
-              menuPrice: 'Rp18.000',
-              menuImage: 'assets/images/kopi_susu.png',
-              menuDescription:
-                  'Kopi espresso robusta + susu kental manis & gula aren',
+            builder: (_) => MenuDetailScreen(
+              menuItemId: highlight.id,
+              menuName: highlight.name,
+              menuPrice: wkmRupiah(highlight.price),
+              menuImage: highlight.image,
+              menuDescription: highlight.description,
+              stock: highlight.stock,
+              isAvailable: highlight.isAvailable,
             ),
           ),
         );
@@ -670,24 +808,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Icon(Icons.local_cafe, color: orange, size: 26),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Rekomendasi Kopi Susu',
-                    style: TextStyle(
+                    'Sorotan: ${highlight.name}',
+                    style: const TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: textColor,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    '8 dari 10 orang memesan Kopi Susu minggu ini. '
-                    'Coba Kopi Susu gula aren favorit warkop.',
-                    style: TextStyle(
+                    '${highlight.description}. '
+                    'Atur level gula dan suhu sesuai selera di halaman detail.',
+                    style: const TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 11,
                       color: WkmColors.muted,
@@ -702,5 +840,312 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ),
     );
+  }
+
+  // REKOMENDASI MENU AI (GOOGLE GEMINI — BERBASIS DATA POSTGRESQL)
+  Widget _buildAiRecommendationSection(BuildContext context) {
+    final result = viewModel.aiResult;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: WkmColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome, color: orange, size: 18),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Rekomendasi AI Gemini',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: viewModel.isLoadingAi
+                    ? null
+                    : () => viewModel.loadAiRecommendations(),
+                style: TextButton.styleFrom(
+                  foregroundColor: orange,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  result == null ? 'Minta Rekomendasi' : 'Perbarui',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (viewModel.isLoadingAi) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: orange,
+                    ),
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Sedang memperbarui rekomendasi dari Gemini AI...',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 12,
+                        color: WkmColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (viewModel.aiError != null) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: WkmColors.danger.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: WkmColors.danger.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Text(
+                viewModel.aiError!,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 11.5,
+                  color: WkmColors.danger,
+                ),
+              ),
+            ),
+          ],
+          if (result == null && !viewModel.isLoadingAi)
+            const Text(
+              'Dapatkan saran menu personal berdasarkan stok tersedia dan riwayat pesananmu.',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: WkmColors.muted,
+              ),
+            )
+          else if (result != null) ...[
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: viewModel.isAiFromCache
+                        ? WkmColors.background
+                        : WkmColors.successSoft,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: viewModel.isAiFromCache
+                          ? WkmColors.border
+                          : WkmColors.success,
+                    ),
+                  ),
+                  child: Text(
+                    viewModel.isAiFromCache
+                        ? 'Rekomendasi Tersimpan'
+                        : 'Baru Diperbarui',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: viewModel.isAiFromCache
+                          ? WkmColors.muted
+                          : WkmColors.success,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _formatAiTimestamp(result.generatedAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 10.5,
+                      color: WkmColors.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              result.summary,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: textColor,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...result.recommendations.map(
+              (rec) => InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MenuDetailScreen(
+                        menuItemId: rec.menu.id.isNotEmpty
+                            ? rec.menu.id
+                            : rec.menuItemId,
+                        menuName: rec.menu.name,
+                        menuPrice: wkmRupiah(rec.menu.price),
+                        menuImage: rec.menu.image,
+                        menuDescription: rec.menu.description,
+                        stock: rec.menu.stock,
+                        isAvailable: rec.menu.isAvailable,
+                      ),
+                    ),
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: WkmColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: WkmColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: WkmImage(
+                          image: rec.menu.image,
+                          width: 48,
+                          height: 48,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    rec.menu.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: WkmColors.softOrange,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    rec.tag,
+                                    style: const TextStyle(
+                                      fontFamily: 'Inter',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: orange,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              rec.reason,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 11,
+                                color: WkmColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              wkmRupiah(rec.menu.price),
+                              style: const TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: orange,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _formatAiTimestamp(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}, $hh:$mm';
   }
 }

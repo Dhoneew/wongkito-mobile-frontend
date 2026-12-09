@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_user/features/search/repositories/search_repository.dart';
 import 'package:mobile_user/features/search/views/search_screen.dart';
+
+import '../core/mock_backend.dart';
 
 Future<void> _openFilter(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Filter pencarian'));
@@ -15,14 +18,19 @@ Future<void> _apply(WidgetTester tester) async {
 }
 
 void main() {
+  SearchRepository createRepo() =>
+      SearchRepository(MockBackendHelper.createCatalogRepository());
+
   testWidgets('ikon filter membuka bottom sheet di halaman Search yang sama', (
     tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: SearchScreen(repository: createRepo())),
+    );
+    await tester.pumpAndSettle();
 
     await _openFilter(tester);
 
-    // Tidak ada navigasi ke halaman filter baru.
     expect(find.byType(SearchScreen), findsOneWidget);
     expect(find.text('Paling Sesuai'), findsNothing);
     expect(find.text('Harga Termurah'), findsOneWidget);
@@ -38,7 +46,10 @@ void main() {
   testWidgets('filter dikombinasikan, query dipertahankan, reset ke default', (
     tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: SearchScreen(repository: createRepo())),
+    );
+    await tester.pumpAndSettle();
     final field = find.byType(TextField);
 
     await tester.enterText(field, 'Matcha');
@@ -50,8 +61,6 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, '< Rp18.000'));
     await _apply(tester);
 
-    // Query "Matcha" tetap ada, tetapi kategori Makanan + harga <18k
-    // menghasilkan tidak ada menu (filter benar-benar dikombinasikan).
     expect(field, findsOneWidget);
     expect(find.text('Matcha'), findsWidgets);
     expect(find.text('Menu tidak ditemukan'), findsOneWidget);
@@ -76,7 +85,10 @@ void main() {
   testWidgets('Terapkan langsung mengurutkan hasil di halaman yang sama', (
     tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: SearchScreen(repository: createRepo())),
+    );
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();

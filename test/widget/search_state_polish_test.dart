@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_user/features/search/repositories/search_repository.dart';
 import 'package:mobile_user/features/search/views/search_screen.dart';
 import 'package:mobile_user/widgets/wkm_skeleton.dart';
 
+import '../core/mock_backend.dart';
+
 void main() {
+  SearchRepository createRepo() =>
+      SearchRepository(MockBackendHelper.createCatalogRepository());
+
   testWidgets('Search skeleton dipakai saat loading dan tanpa spinner', (
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: SearchScreen(isLoading: true)),
+      MaterialApp(
+        home: SearchScreen(repository: createRepo(), isLoading: true),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -16,7 +24,9 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('Hasil Pencarian'), findsNothing);
 
-    await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: SearchScreen(repository: createRepo())),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(WkmSearchResultSkeleton), findsNothing);
     expect(find.text('Hasil Pencarian'), findsOneWidget);
@@ -25,7 +35,11 @@ void main() {
   testWidgets(
     'empty result punya CTA Lihat Semua Menu yang membersihkan query',
     (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: SearchScreen()));
+      await tester.pumpWidget(
+        MaterialApp(home: SearchScreen(repository: createRepo())),
+      );
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byType(TextField), 'tidak-ada-menu');
       await tester.pumpAndSettle();
 

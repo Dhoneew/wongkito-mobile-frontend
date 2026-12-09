@@ -2,10 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/features/search/repositories/search_repository.dart';
 import 'package:mobile_user/features/search/viewmodels/search_viewmodel.dart';
 
+import '../../core/mock_backend.dart';
+
 void main() {
+  SearchViewModel createVm() => SearchViewModel(
+        SearchRepository(MockBackendHelper.createCatalogRepository()),
+      );
+
   group('Filter pencarian WKM', () {
     test('default: Relevan dan belum ada filter aktif', () {
-      final vm = SearchViewModel(SearchRepository());
+      final vm = createVm();
 
       expect(vm.selectedCategory, SearchViewModel.defaultCategory);
       expect(vm.selectedSort, 'Relevan');
@@ -14,7 +20,7 @@ void main() {
     });
 
     test('kategori + rentang harga + sorting dapat dikombinasikan', () {
-      final vm = SearchViewModel(SearchRepository());
+      final vm = createVm();
       vm.applyFilters(
         category: 'Non-Kopi',
         sort: 'Harga Termurah',
@@ -27,7 +33,7 @@ void main() {
     });
 
     test('Harga Termurah dan Harga Termahal benar-benar mengurutkan harga', () {
-      final vm = SearchViewModel(SearchRepository());
+      final vm = createVm();
 
       vm.applyFilters(
         category: 'Kopi',
@@ -53,7 +59,7 @@ void main() {
     });
 
     test('reset mengembalikan filter default tanpa menghapus query', () {
-      final vm = SearchViewModel(SearchRepository());
+      final vm = createVm();
       vm.updateQuery('Matcha');
       vm.applyFilters(
         category: 'Makanan',

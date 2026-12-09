@@ -65,7 +65,7 @@ class _MainNavigationState extends State<MainNavigation> {
         onNavigateTab: _selectTab,
       ),
       const MenuScreen(showBackButton: false),
-      const OrdersScreen(),
+      OrdersScreen(isActive: selectedIndex == 2),
       ProfileScreen(onNavigateTab: _selectTab),
     ];
 

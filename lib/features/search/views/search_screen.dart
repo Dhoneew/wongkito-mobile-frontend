@@ -4,15 +4,15 @@ import '../../../theme/wkm_style.dart';
 import '../../menu/models/menu.dart';
 import '../repositories/search_repository.dart';
 import '../viewmodels/search_viewmodel.dart';
+import '../../../widgets/wkm_network_image.dart';
 import '../../../widgets/wkm_skeleton.dart';
 import '../../menu/views/menu_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
-  /// Data katalog lokal sudah instan, jadi skeleton hanya dipakai bila
-  /// caller benar-benar sedang memuat data.
+  final SearchRepository? repository;
   final bool isLoading;
 
-  const SearchScreen({super.key, this.isLoading = false});
+  const SearchScreen({super.key, this.repository, this.isLoading = false});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -25,9 +25,7 @@ class _SearchScreenState extends State<SearchScreen> {
   static const Color grey = WkmColors.muted;
   static const Color border = WkmColors.border;
 
-  final TextEditingController _searchController = TextEditingController(
-    text: 'Kopi',
-  );
+  final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
 
   late final SearchViewModel viewModel;
@@ -35,12 +33,13 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    viewModel = SearchViewModel(SearchRepository());
+    viewModel = SearchViewModel(widget.repository ?? SearchRepository());
     viewModel.addListener(_onViewModelChanged);
-    // Atur kursor di akhir teks 'Kopi'
-    _searchController.selection = TextSelection.collapsed(
-      offset: _searchController.text.length,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && viewModel.filteredMenus.isEmpty) {
+        viewModel.loadMenus();
+      }
+    });
   }
 
   void _onViewModelChanged() {
@@ -66,7 +65,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _searchController.text = value;
     _searchController.selection = TextSelection.collapsed(offset: value.length);
 
-    viewModel.search(value);
+    viewModel.submitSearch(value);
   }
 
   /// Mengosongkan query sekaligus filter tanpa berpindah halaman.
@@ -218,7 +217,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
             // KONTEN HASIL & PENCARIAN TERAKHIR
             Expanded(
-              child: widget.isLoading
+              child: widget.isLoading || viewModel.isLoading
                   ? const WkmSearchResultSkeleton()
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -325,60 +324,62 @@ class _SearchScreenState extends State<SearchScreen> {
                         else
                           ...results.map((menu) => _buildResultCard(menu)),
 
-                        const SizedBox(height: 14),
+                        if (viewModel.recentSearches.isNotEmpty) ...[
+                          const SizedBox(height: 14),
 
-                        const Text(
-                          'Pencarian Terakhir',
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: dark,
+                          const Text(
+                            'Pencarian Terakhir',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: dark,
+                            ),
                           ),
-                        ),
 
-                        const SizedBox(height: 10),
+                          const SizedBox(height: 10),
 
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: viewModel.recentSearches.map((term) {
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(18),
-                              onTap: () => _search(term),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: WkmColors.border,
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.search,
-                                      size: 14,
-                                      color: dark,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      term,
-                                      style: const TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w500,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: viewModel.recentSearches.map((term) {
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: () => _search(term),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: WkmColors.border,
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.search,
+                                        size: 14,
                                         color: dark,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        term,
+                                        style: const TextStyle(
+                                          fontFamily: 'Inter',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: dark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
                       ],
                     ),
             ),
@@ -396,10 +397,13 @@ class _SearchScreenState extends State<SearchScreen> {
           context,
           MaterialPageRoute(
             builder: (_) => MenuDetailScreen(
+              menuItemId: menu.id,
               menuName: menu.name,
               menuPrice: wkmRupiah(menu.price),
               menuImage: menu.image,
               menuDescription: menu.description,
+              stock: menu.stock,
+              isAvailable: menu.isAvailable,
             ),
           ),
         );
@@ -423,19 +427,11 @@ class _SearchScreenState extends State<SearchScreen> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                menu.image,
+              child: WkmImage(
+                image: menu.image,
                 width: 62,
                 height: 62,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    width: 62,
-                    height: 62,
-                    color: const Color(0xFFFFE0C2),
-                    child: const Icon(Icons.coffee, color: orange),
-                  );
-                },
               ),
             ),
             const SizedBox(width: 12),

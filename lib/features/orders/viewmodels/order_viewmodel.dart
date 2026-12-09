@@ -1,5 +1,8 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../theme/wkm_style.dart';
 import '../models/cart_item.dart';
 import '../models/order.dart';
@@ -10,10 +13,17 @@ class OrderViewModel extends ChangeNotifier {
 
   OrderViewModel(this.repository);
 
-  // CART DATA
+  int _selectedTab = 0;
+  bool _isLoading = false;
+  bool _isSubmitting = false;
+  String? _errorMessage;
+  String? _pendingIdempotencyKey;
+
+  // CART & ORDER DATA
 
   List<CartItem> get cart => repository.cart;
   List<Order> get orders => repository.orders;
+  List<Order> get allOrders => repository.allOrders;
 
   String get orderType => repository.orderType;
   String get tableNumber => repository.tableNumber;
@@ -23,33 +33,30 @@ class OrderViewModel extends ChangeNotifier {
   int get cartTotal => repository.cartTotal;
   int get cartQuantity => repository.cartQuantity;
 
-  // ORDER HISTORY
-
-  int _selectedTab = 0;
-
   int get selectedTab => _selectedTab;
-
-  List<Order> get allOrders => repository.allOrders;
+  bool get isLoading => _isLoading;
+  bool get isSubmitting => _isSubmitting;
+  String? get errorMessage => _errorMessage;
 
   Order? getOrderById(String id) => repository.getOrderById(id);
 
-  /// Tab "Dalam Proses" mencakup semua status sebelum Selesai, termasuk
-  /// "Siap Diantar", supaya pesanan tidak hilang saat status disimulasikan.
+  /// Tab 0 = Dalam Proses (`pending`, `accepted`, `processing`, `ready`).
+  /// Tab 1 = Riwayat (`completed`, `cancelled`).
   List<Order> get visibleOrders {
-    if (_selectedTab == 1) return repository.getOrdersByStatus('Selesai');
-    return repository.allOrders
-        .where((order) => order.status != 'Selesai')
-        .toList();
+    if (_selectedTab == 1) {
+      return repository.allOrders.where((o) => o.isTerminal).toList();
+    }
+    return repository.allOrders.where((o) => !o.isTerminal).toList();
   }
 
   int get processingCount =>
-      repository.allOrders.where((order) => order.status != 'Selesai').length;
+      repository.allOrders.where((order) => !order.isTerminal).length;
 
-  int get historyCount => repository.getOrderCountByStatus('Selesai');
+  int get historyCount =>
+      repository.allOrders.where((order) => order.isTerminal).length;
 
   void selectOrderTab(int index) {
     if (_selectedTab == index) return;
-
     _selectedTab = index;
     notifyListeners();
   }
@@ -59,21 +66,25 @@ class OrderViewModel extends ChangeNotifier {
   // CART ACTIONS
 
   void addItem(CartItem item) {
+    _pendingIdempotencyKey = null;
     repository.addItem(item);
     notifyListeners();
   }
 
   void removeItem(CartItem item) {
+    _pendingIdempotencyKey = null;
     repository.removeItem(item);
     notifyListeners();
   }
 
   void updateQuantity(CartItem item, int quantity) {
+    _pendingIdempotencyKey = null;
     repository.updateQuantity(item, quantity);
     notifyListeners();
   }
 
   void updateItemNote(CartItem item, String note) {
+    _pendingIdempotencyKey = null;
     repository.updateItemNote(item, note);
     notifyListeners();
   }
@@ -81,16 +92,9 @@ class OrderViewModel extends ChangeNotifier {
   // ORDER SETTINGS
 
   void setOrderType(String value) {
-    final normalized = value.startsWith('Dine-in')
-        ? 'Dine-in'
-        : value.startsWith('Take Away')
-        ? 'Take Away'
-        : value;
-
-    repository.setOrderType(normalized);
-    // Take Away tidak memakai nomor meja. Bersihkan state lama supaya tidak
-    // terbawa ke checkout/detail pesanan berikutnya.
-    if (normalized == 'Take Away') {
+    _pendingIdempotencyKey = null;
+    repository.setOrderType(value);
+    if (repository.orderType == 'Take Away') {
       repository.setTableNumber('');
     } else if (repository.tableNumber.trim().isEmpty) {
       repository.setTableNumber('Meja 05');
@@ -99,46 +103,172 @@ class OrderViewModel extends ChangeNotifier {
   }
 
   void setTableNumber(String value) {
+    _pendingIdempotencyKey = null;
     repository.setTableNumber(value);
     notifyListeners();
   }
 
   void setPaymentMethod(String value) {
+    _pendingIdempotencyKey = null;
     repository.setPaymentMethod(value);
     notifyListeners();
   }
 
   void setKitchenNote(String value) {
+    _pendingIdempotencyKey = null;
     repository.setKitchenNote(value);
     notifyListeners();
   }
 
-  // CHECKOUT
+  // BACKEND ACTIONS
 
-  String? checkout() {
-    final orderId = repository.checkout();
+  Future<void> loadOrders() async {
+    if (_isLoading) return;
+    _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
-    return orderId;
+
+    try {
+      await repository.fetchOrders();
+      _isLoading = false;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _isLoading = false;
+      _errorMessage = e.message;
+      notifyListeners();
+    } catch (_) {
+      _isLoading = false;
+      _errorMessage = 'Gagal memuat riwayat pesanan.';
+      notifyListeners();
+    }
+  }
+
+  Future<Order?> loadOrderDetail(String orderId) async {
+    try {
+      final order = await repository.fetchOrderDetail(orderId);
+      _errorMessage = null;
+      notifyListeners();
+      return order;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _errorMessage = 'Gagal memuat detail pesanan.';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Melakukan checkout ke `POST /api/customer/orders` dengan `Idempotency-Key`
+  /// dan proteksi request ganda.
+  Future<Order?> submitCheckout({String? addressId}) async {
+    if (_isSubmitting) return null;
+
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    final key = _pendingIdempotencyKey ??= _generateIdempotencyKey();
+
+    try {
+      final order = await repository.checkoutRemote(
+        addressId: addressId,
+        idempotencyKey: key,
+      );
+      _pendingIdempotencyKey = null;
+      _isSubmitting = false;
+      notifyListeners();
+      return order;
+    } on ApiException catch (e) {
+      // Reset Idempotency-Key untuk error permanen (400/404/409 stok/limit/502)
+      // agar retry berikutnya tidak terkunci pada order gagal sebelumnya.
+      final isStillProcessing =
+          e.statusCode == 409 && e.message.toLowerCase().contains('masih diproses');
+      if (e.statusCode == 400 ||
+          e.statusCode == 404 ||
+          e.statusCode == 502 ||
+          (e.statusCode == 409 && !isStillProcessing)) {
+        _pendingIdempotencyKey = null;
+      }
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _isSubmitting = false;
+      _errorMessage = 'Gagal membuat pesanan. Silakan coba lagi.';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<Order?> cancelOrderRemote(String orderId) async {
+    if (_isSubmitting) return null;
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updated = await repository.cancelOrderRemote(orderId);
+      _isSubmitting = false;
+      notifyListeners();
+      return updated;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _isSubmitting = false;
+      _errorMessage = 'Gagal membatalkan pesanan.';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<Order?> simulateQrisDemoPayment(String orderId) async {
+    if (_isSubmitting) return null;
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updated = await repository.simulateQrisDemoPaymentRemote(orderId);
+      _isSubmitting = false;
+      notifyListeners();
+      return updated;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _isSubmitting = false;
+      _errorMessage = 'Gagal mensimulasikan pembayaran QRIS Demo.';
+      notifyListeners();
+      return null;
+    }
   }
 
   void refresh() {
     notifyListeners();
   }
 
-  void updateOrderStatus(String orderId, String newStatus) {
-    repository.updateOrderStatus(orderId, newStatus);
+  void reset() {
+    repository.reset();
+    _selectedTab = 0;
+    _isLoading = false;
+    _isSubmitting = false;
+    _errorMessage = null;
+    _pendingIdempotencyKey = null;
     notifyListeners();
   }
 
-  bool markOrderPaid(String orderId) {
-    final paid = repository.markOrderPaid(orderId);
-    if (paid) notifyListeners();
-    return paid;
-  }
-
-  bool cancelOrder(String orderId) {
-    final cancelled = repository.cancelOrder(orderId);
-    if (cancelled) notifyListeners();
-    return cancelled;
+  static String _generateIdempotencyKey() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(12, (_) => rng.nextInt(256));
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return 'wkm-${DateTime.now().millisecondsSinceEpoch}-$hex';
   }
 }

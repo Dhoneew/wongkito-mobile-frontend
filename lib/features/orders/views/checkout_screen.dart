@@ -6,18 +6,19 @@ import '../../../data/order_store.dart';
 import '../models/cart_item.dart';
 import '../../../main.dart';
 import '../../../theme/wkm_style.dart';
-import 'order_success_screen.dart';
 import 'payment_screen.dart';
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  final OrderViewModel? viewModel;
+
+  const CheckoutScreen({super.key, this.viewModel});
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final OrderViewModel viewModel = OrderStore.instance.viewModel;
+  late final OrderViewModel viewModel;
   final TextEditingController noteController = TextEditingController();
 
   bool _isSubmitting = false;
@@ -25,6 +26,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    viewModel = widget.viewModel ?? OrderStore.instance.viewModel;
     noteController.text = viewModel.kitchenNote;
   }
 
@@ -118,11 +120,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _isSubmitting = true);
 
-    // Beri umpan balik singkat agar tombol tidak terasa "mati" saat ditekan.
-    await Future.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-
-    if (viewModel.paymentMethod != 'QRIS') {
+    if (viewModel.paymentMethod == 'Bayar di Kasir') {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
@@ -139,8 +137,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           content: Text(
-            'Total ${wkmRupiah(viewModel.cartTotal)} dengan metode '
-            '${viewModel.paymentMethod}. Pesanan akan diproses setelah dikonfirmasi.',
+            'Estimasi ${wkmRupiah(viewModel.cartTotal)} dengan metode '
+            '${viewModel.paymentMethod}. Total final termasuk pajak/diskon dihitung server.',
             style: const TextStyle(fontFamily: 'Inter', fontSize: 13),
           ),
           actions: [
@@ -167,36 +165,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     }
 
-    // checkout() mereset preferensi ke default, jadi metode pembayaran harus
-    // ditangkap lebih awal untuk menentukan tujuan navigasi yang benar.
-    final total = viewModel.cartTotal;
-    final paymentMethod = viewModel.paymentMethod;
-    final orderId = viewModel.checkout();
+    final order = await viewModel.submitCheckout();
 
-    if (orderId == null) {
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-        _showMessage('Gagal membuat pesanan. Silakan coba lagi.', error: true);
-      }
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (order == null) {
+      _showMessage(
+        viewModel.errorMessage ?? 'Gagal membuat pesanan. Silakan coba lagi.',
+        error: true,
+      );
       return;
     }
 
-    if (!mounted) return;
-
-    if (paymentMethod == 'QRIS') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) =>
-              PaymentCodeScreen(orderId: orderId, totalAmount: total),
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentCodeScreen(
+          orderId: order.id,
+          totalAmount: order.price,
+          viewModel: viewModel,
         ),
-      );
-    } else {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => OrderSuccessScreen(orderId: orderId)),
-      );
-    }
+      ),
+    );
 
     if (mounted) setState(() => _isSubmitting = false);
   }
@@ -310,16 +301,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           _buildSectionTitle('Metode Pembayaran'),
                           const SizedBox(height: 10),
                           _buildPayment(
+                            'QRIS Demo',
+                            'Simulasi pembayaran QRIS instan (Mode Demo)',
+                          ),
+                          _buildPayment(
+                            'Bayar di Kasir',
+                            'Bayar tunai langsung di kasir — berlaku 30 menit',
+                          ),
+                          _buildPayment(
                             'QRIS',
-                            'Gopay, OVO, DANA, BCA, Livin & lainnya',
-                          ),
-                          _buildPayment(
-                            'E-Wallet Langsung',
-                            'Bayar langsung dengan saldo e-wallet',
-                          ),
-                          _buildPayment(
-                            'Bayar Kasir (Cash / Tunai)',
-                            'Bayar langsung di kasir saat pengambilan',
+                            'Midtrans Sandbox QRIS — berlaku 15 menit',
                           ),
                           const SizedBox(height: 12),
                           _buildSummary(),

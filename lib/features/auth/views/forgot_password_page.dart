@@ -1,16 +1,20 @@
-import '../repositories/auth_repository.dart';
-import '../viewmodels/auth_viewmodel.dart';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../theme/wkm_style.dart';
+import '../models/auth_models.dart';
+import '../repositories/auth_repository.dart';
+import '../viewmodels/auth_viewmodel.dart';
 import 'login_page.dart';
 
 // ==========================================
-// STEP 1: LUPA PASSWORD (INPUT EMAIL)
+// STEP 1: LUPA PASSWORD (MINTA KODE OTP)
 // ==========================================
 class ForgotPasswordPage extends StatefulWidget {
-  const ForgotPasswordPage({super.key});
+  final AuthRepository? repository;
+
+  const ForgotPasswordPage({super.key, this.repository});
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
@@ -30,7 +34,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   void initState() {
     super.initState();
-    viewModel = AuthViewModel(AuthRepository());
+    viewModel = AuthViewModel(widget.repository ?? AuthRepository());
     viewModel.addListener(_onAuthChanged);
   }
 
@@ -46,12 +50,14 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     super.dispose();
   }
 
-  Future<void> _sendLink() async {
+  Future<void> _sendOtp() async {
+    if (viewModel.isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     FocusScope.of(context).unfocus();
 
-    final success = await viewModel.sendResetLink(_emailController.text.trim());
+    final email = _emailController.text.trim();
+    final success = await viewModel.requestPasswordResetOtp(email);
 
     if (!mounted) return;
 
@@ -59,7 +65,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            viewModel.errorMessage ?? 'Gagal mengirim link reset password.',
+            viewModel.errorMessage ?? 'Gagal mengirim kode OTP.',
           ),
           backgroundColor: WkmColors.danger,
         ),
@@ -71,16 +77,23 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       SnackBar(
         content: Text(
           viewModel.successMessage ??
-              'Link reset berhasil disiapkan (simulasi).',
+              'Jika email terdaftar, kode OTP reset password telah dikirim.',
         ),
         backgroundColor: WkmColors.success,
       ),
     );
 
+    // Hanya meneruskan devOtp saat debug mode dan backend mengirimkannya.
+    final devOtpForDebug = kDebugMode ? viewModel.devOtp : null;
+
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ResetPasswordPage(email: _emailController.text.trim()),
+        builder: (_) => ResetPasswordPage(
+          email: email,
+          devOtpHint: devOtpForDebug,
+          repository: widget.repository,
+        ),
       ),
     );
   }
@@ -113,10 +126,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 const SizedBox(height: 10),
-
-                // Subtitle petunjuk
                 const Text(
-                  'Masukkan email kamu untuk\nmenerima link reset password.',
+                  'Masukkan email akunmu untuk\nmenerima kode OTP reset password.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Inter',
@@ -125,64 +136,79 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     height: 1.4,
                   ),
                 ),
-
                 const SizedBox(height: 32),
-
-                // Field Input Email
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: WkmColors.orange, width: 1.2),
+                TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _sendOtp(),
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: dark,
                   ),
-                  child: TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    style: const TextStyle(
+                  validator: (val) => viewModel.validateEmail(val ?? ''),
+                  decoration: InputDecoration(
+                    hintText: 'Email',
+                    hintStyle: const TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 13,
-                      color: dark,
+                      color: WkmColors.muted,
                     ),
-                    validator: (val) => viewModel.validateEmail(val ?? ''),
-                    decoration: const InputDecoration(
-                      hintText: 'Email',
-                      hintStyle: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        color: WkmColors.muted,
-                      ),
-                      prefixIcon: Icon(
-                        Icons.email,
+                    prefixIcon: const Icon(
+                      Icons.email,
+                      color: WkmColors.orange,
+                      size: 20,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    errorStyle: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 11,
+                      color: WkmColors.danger,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
                         color: WkmColors.orange,
-                        size: 20,
+                        width: 1.2,
                       ),
-                      errorStyle: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: WkmColors.orange,
+                        width: 1.5,
+                      ),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
                         color: WkmColors.danger,
+                        width: 1.2,
                       ),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 13,
+                    ),
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: WkmColors.danger,
+                        width: 1.5,
                       ),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 13,
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 16),
-
-                // Tombol Kirim Link
                 wkmPrimaryButton(
-                  label: 'Kirim Link',
-                  onPressed: _sendLink,
+                  label: 'Kirim Kode OTP',
+                  onPressed: _sendOtp,
                   loading: viewModel.isLoading,
                   height: 48,
                 ),
-
                 const SizedBox(height: 48),
-
-                // Ilustrasi Lingkaran Amplop Oranye (Persis Gambar)
                 Container(
                   width: 170,
                   height: 170,
@@ -198,23 +224,16 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         color: orange,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Stack(
-                        children: [
-                          CustomPaint(
-                            size: const Size(90, 60),
-                            painter: _EnvelopePainter(),
-                          ),
-                        ],
+                      child: CustomPaint(
+                        size: const Size(90, 60),
+                        painter: _EnvelopePainter(),
                       ),
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 20),
-
-                // Keterangan di bawah ilustrasi
                 const Text(
-                  'Kami akan mengirimkan link reset\nke email kamu',
+                  'Kami akan mengirimkan kode OTP 6 digit\nuntuk mereset password kamu',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Inter',
@@ -233,12 +252,21 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 }
 
 // ==========================================
-// STEP 2: RESET PASSWORD (INPUT PASSWORD BARU)
+// STEP 2: RESET PASSWORD (OTP + PASSWORD BARU)
 // ==========================================
 class ResetPasswordPage extends StatefulWidget {
   final String email;
 
-  const ResetPasswordPage({super.key, required this.email});
+  /// Hanya tampil pada mode development jika backend mengembalikan `devOtp`.
+  final String? devOtpHint;
+  final AuthRepository? repository;
+
+  const ResetPasswordPage({
+    super.key,
+    required this.email,
+    this.devOtpHint,
+    this.repository,
+  });
 
   @override
   State<ResetPasswordPage> createState() => _ResetPasswordPageState();
@@ -249,6 +277,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   static const Color bg = WkmColors.background;
   static const Color grey = WkmColors.muted;
 
+  final _otpController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   final _resetFormKey = GlobalKey<FormState>();
@@ -261,7 +290,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   @override
   void initState() {
     super.initState();
-    viewModel = AuthViewModel(AuthRepository());
+    viewModel = AuthViewModel(widget.repository ?? AuthRepository());
     viewModel.addListener(_onAuthChanged);
   }
 
@@ -273,40 +302,28 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   void dispose() {
     viewModel.removeListener(_onAuthChanged);
     viewModel.dispose();
+    _otpController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
   }
 
-  // Live validations melalui ViewModel
-  bool get _hasMin8Chars => _passwordController.text.length >= 8;
-
-  bool get _hasLetterAndNumber =>
-      viewModel.isPasswordStrong(_passwordController.text);
-
   bool get _isConfirmed => viewModel.passwordsMatch(
-    _passwordController.text,
-    _confirmController.text,
-  );
+        _passwordController.text,
+        _confirmController.text,
+      );
 
   Future<void> _savePassword() async {
+    if (viewModel.isLoading) return;
     FocusScope.of(context).unfocus();
 
-    // Inline validator dan checklist di bawah field sudah menjelaskan
-    // masalahnya; SnackBar duplikat hanya menambah noise.
     if (!(_resetFormKey.currentState?.validate() ?? false)) return;
     if (!viewModel.isPasswordStrong(_passwordController.text)) return;
-    if (!viewModel.passwordsMatch(
-      _passwordController.text,
-      _confirmController.text,
-    )) {
-      return;
-    }
-
-    FocusScope.of(context).unfocus();
+    if (!_isConfirmed) return;
 
     final success = await viewModel.resetPassword(
       email: widget.email,
+      otpCode: _otpController.text,
       newPassword: _passwordController.text,
     );
 
@@ -324,12 +341,19 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => const ResetSuccessPage()),
+      MaterialPageRoute(
+        builder: (_) => ResetSuccessPage(
+          message: viewModel.successMessage,
+          repository: widget.repository,
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final pwd = _passwordController.text;
+
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
@@ -352,7 +376,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
           padding: EdgeInsets.only(
             left: 24,
             right: 24,
-            top: 28,
+            top: 24,
             bottom: 28 + MediaQuery.of(context).viewInsets.bottom,
           ),
           child: Form(
@@ -360,36 +384,115 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 10),
+                Text(
+                  'Masukkan kode OTP 6 digit untuk ${widget.email} beserta kata sandi baru.',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12.5,
+                    color: grey,
+                    height: 1.4,
+                  ),
+                ),
 
-                // INPUT 1: PASSWORD
+                if (kDebugMode &&
+                    widget.devOtpHint != null &&
+                    widget.devOtpHint!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: WkmColors.softOrange,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: WkmColors.orange),
+                    ),
+                    child: Text(
+                      'Mode pengembangan: OTP dari server adalah ${widget.devOtpHint}',
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: dark,
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 18),
+
+                // INPUT 1: KODE OTP 6 DIGIT
+                TextFormField(
+                  controller: _otpController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  textInputAction: TextInputAction.next,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    letterSpacing: 4,
+                    fontWeight: FontWeight.w600,
+                    color: dark,
+                  ),
+                  validator: (val) => viewModel.validateOtp(val ?? ''),
+                  decoration: InputDecoration(
+                    hintText: 'Kode OTP (6 digit)',
+                    hintStyle: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      letterSpacing: 0,
+                      color: WkmColors.muted,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.pin_outlined,
+                      color: WkmColors.orange,
+                      size: 20,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    errorStyle: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 11,
+                      color: WkmColors.danger,
+                    ),
+                    enabledBorder: _inputBorder(WkmColors.orange),
+                    focusedBorder: _inputBorder(WkmColors.orange, 1.5),
+                    errorBorder: _inputBorder(WkmColors.danger),
+                    focusedErrorBorder: _inputBorder(WkmColors.danger, 1.5),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 13,
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // INPUT 2: PASSWORD BARU
                 _buildInputField(
                   controller: _passwordController,
-                  hintText: 'Password',
+                  hintText: 'Password baru',
                   icon: Icons.key,
                   obscureText: _obscurePassword,
                   onToggle: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
                   onChanged: (_) => setState(() {}),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Password baru wajib diisi';
-                    }
-                    if (!viewModel.isPasswordStrong(value)) {
-                      return 'Minimal 8 karakter, huruf, dan angka';
-                    }
-                    return null;
-                  },
+                  validator: (value) =>
+                      viewModel.validateStrongPassword(value ?? ''),
                 ),
 
                 const SizedBox(height: 14),
 
-                // INPUT 2: KONFIRMASI PASSWORD BARU
+                // INPUT 3: KONFIRMASI PASSWORD BARU
                 _buildInputField(
                   controller: _confirmController,
                   hintText: 'Konfirmasi password baru',
                   icon: Icons.key,
                   obscureText: _obscureConfirm,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _savePassword(),
                   onToggle: () =>
                       setState(() => _obscureConfirm = !_obscureConfirm),
                   onChanged: (_) => setState(() {}),
@@ -407,9 +510,8 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                   },
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
-                // CHECKLIST VALIDASI PASSWORD
                 const Text(
                   'Password harus terdiri dari:',
                   style: TextStyle(
@@ -424,12 +526,24 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
 
                 _buildChecklistItem(
                   title: 'Minimal 8 karakter',
-                  isValid: _hasMin8Chars,
+                  isValid: AuthValidators.hasMinLength(pwd),
                 ),
                 const SizedBox(height: 6),
                 _buildChecklistItem(
-                  title: 'Mengandung huruf dan angka',
-                  isValid: _hasLetterAndNumber,
+                  title: 'Mengandung huruf besar (A-Z) dan huruf kecil (a-z)',
+                  isValid: AuthValidators.hasUpperCase(pwd) &&
+                      AuthValidators.hasLowerCase(pwd),
+                ),
+                const SizedBox(height: 6),
+                _buildChecklistItem(
+                  title: 'Mengandung angka (0-9) dan simbol (!@#-_)',
+                  isValid: AuthValidators.hasDigit(pwd) &&
+                      AuthValidators.hasSymbol(pwd),
+                ),
+                const SizedBox(height: 6),
+                _buildChecklistItem(
+                  title: 'Tanpa spasi',
+                  isValid: pwd.isNotEmpty && AuthValidators.hasNoSpaces(pwd),
                 ),
                 const SizedBox(height: 6),
                 _buildChecklistItem(
@@ -437,9 +551,8 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                   isValid: _isConfirmed,
                 ),
 
-                const SizedBox(height: 40),
+                const SizedBox(height: 32),
 
-                // TOMBOL SIMPAN PASSWORD
                 wkmPrimaryButton(
                   label: 'Simpan Password',
                   onPressed: _savePassword,
@@ -454,6 +567,13 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     );
   }
 
+  OutlineInputBorder _inputBorder(Color color, [double width = 1.2]) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
   Widget _buildInputField({
     required TextEditingController controller,
     required String hintText,
@@ -461,49 +581,50 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     required bool obscureText,
     required VoidCallback onToggle,
     required ValueChanged<String> onChanged,
+    TextInputAction textInputAction = TextInputAction.next,
+    ValueChanged<String>? onSubmitted,
     String? Function(String?)? validator,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: WkmColors.orange, width: 1.2),
-      ),
-      child: TextFormField(
-        controller: controller,
-        obscureText: obscureText,
-        onChanged: onChanged,
-        validator: validator,
-        textInputAction: TextInputAction.next,
-        style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: dark),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
+    return TextFormField(
+      controller: controller,
+      obscureText: obscureText,
+      onChanged: onChanged,
+      validator: validator,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onSubmitted,
+      style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: dark),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          color: WkmColors.muted,
+        ),
+        prefixIcon: Icon(icon, color: WkmColors.orange, size: 20),
+        suffixIcon: IconButton(
+          icon: Icon(
+            obscureText
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
             color: WkmColors.muted,
+            size: 18,
           ),
-          prefixIcon: Icon(icon, color: WkmColors.orange, size: 20),
-          suffixIcon: IconButton(
-            icon: Icon(
-              obscureText
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              color: WkmColors.muted,
-              size: 18,
-            ),
-            onPressed: onToggle,
-          ),
-          errorStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 11,
-            color: WkmColors.danger,
-          ),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 13,
-          ),
+          onPressed: onToggle,
+        ),
+        filled: true,
+        fillColor: Colors.white,
+        errorStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 11,
+          color: WkmColors.danger,
+        ),
+        enabledBorder: _inputBorder(WkmColors.orange),
+        focusedBorder: _inputBorder(WkmColors.orange, 1.5),
+        errorBorder: _inputBorder(WkmColors.danger),
+        focusedErrorBorder: _inputBorder(WkmColors.danger, 1.5),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
         ),
       ),
     );
@@ -518,13 +639,15 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
           color: isValid ? WkmColors.success : WkmColors.disabled,
         ),
         const SizedBox(width: 8),
-        Text(
-          title,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 11,
-            color: isValid ? dark : WkmColors.muted,
-            fontWeight: isValid ? FontWeight.w500 : FontWeight.normal,
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 11,
+              color: isValid ? dark : WkmColors.muted,
+              fontWeight: isValid ? FontWeight.w500 : FontWeight.normal,
+            ),
           ),
         ),
       ],
@@ -536,9 +659,11 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
 // STEP 3: BERHASIL RESET (SUKSES)
 // ==========================================
 class ResetSuccessPage extends StatelessWidget {
-  const ResetSuccessPage({super.key});
+  final String? message;
+  final AuthRepository? repository;
 
-  static const Color orange = WkmColors.orange;
+  const ResetSuccessPage({super.key, this.message, this.repository});
+
   static const Color dark = WkmColors.dark;
   static const Color bg = WkmColors.background;
   static const Color grey = WkmColors.muted;
@@ -554,8 +679,6 @@ class ResetSuccessPage extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Spacer(flex: 2),
-
-              // LINGKARAN BESAR CENTANG HIJAU
               Container(
                 width: 190,
                 height: 190,
@@ -579,12 +702,9 @@ class ResetSuccessPage extends StatelessWidget {
                   ),
                 ),
               ),
-
               const SizedBox(height: 32),
-
-              // JUDUL SUKSES
               const Text(
-                'Password Berhasil Diubah (Simulasi)',
+                'Password Berhasil Diubah',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Poppins',
@@ -593,41 +713,35 @@ class ResetSuccessPage extends StatelessWidget {
                   color: dark,
                 ),
               ),
-
               const SizedBox(height: 8),
-
-              // SUBTITLE
-              const Text(
-                'Untuk demo, login menerima email dan kata sandi\napa pun yang valid.',
+              Text(
+                message ??
+                    'Silakan login kembali menggunakan kata sandi baru Anda.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 12,
                   color: grey,
                   height: 1.4,
                 ),
               ),
-
               const Spacer(flex: 3),
-
-              // TOMBOL KEMBALI KE LOGIN
               Center(
                 child: SizedBox(
                   width: 200,
                   child: wkmPrimaryButton(
                     label: 'Kembali ke Login',
                     onPressed: () {
-                      // Bersihkan stack reset password supaya tombol back
-                      // tidak membawa user kembali ke halaman lupa password.
                       Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(builder: (_) => const LoginPage()),
+                        MaterialPageRoute(
+                          builder: (_) => LoginPage(repository: repository),
+                        ),
                         (route) => false,
                       );
                     },
                   ),
                 ),
               ),
-
               const SizedBox(height: 20),
             ],
           ),
@@ -637,7 +751,6 @@ class ResetSuccessPage extends StatelessWidget {
   }
 }
 
-// PAINTER AMPLOP UNTUK ILUSTRASI LUPA PASSWORD
 class _EnvelopePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
@@ -648,7 +761,6 @@ class _EnvelopePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     final path = Path();
-    // Garis lipatan atas amplop membentuk huruf V
     path.moveTo(4, 4);
     path.lineTo(size.width / 2, size.height * 0.65);
     path.lineTo(size.width - 4, 4);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../data/order_store.dart';
@@ -6,17 +8,98 @@ import '../viewmodels/order_viewmodel.dart';
 import '../../../main.dart';
 import '../../../theme/wkm_style.dart';
 import 'order_detail_screen.dart';
+import 'payment_screen.dart';
 import 'tracking_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  final OrderViewModel? viewModel;
+  final bool isActive;
+  final bool enableAutoPolling;
+
+  const OrdersScreen({
+    super.key,
+    this.viewModel,
+    this.isActive = true,
+    this.enableAutoPolling = true,
+  });
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
-class _OrdersScreenState extends State<OrdersScreen> {
-  final OrderViewModel viewModel = OrderStore.instance.viewModel;
+class _OrdersScreenState extends State<OrdersScreen>
+    with WidgetsBindingObserver {
+  late final OrderViewModel viewModel;
+  Timer? _pollTimer;
+  bool _inForeground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    viewModel = widget.viewModel ?? OrderStore.instance.viewModel;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.isActive) {
+        viewModel.loadOrders();
+        _syncPolling();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant OrdersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      viewModel.loadOrders();
+    }
+    _syncPolling();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inForeground = state == AppLifecycleState.resumed;
+    if (_inForeground && widget.isActive) {
+      viewModel.loadOrders();
+    }
+    _syncPolling();
+  }
+
+  void _syncPolling() {
+    final shouldPoll =
+        widget.enableAutoPolling && widget.isActive && _inForeground;
+    if (!shouldPoll) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+    _pollTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !widget.isActive || !_inForeground) return;
+      if (viewModel.processingCount > 0) {
+        viewModel.loadOrders();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _openPayment(Order order) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentCodeScreen(
+          orderId: order.id,
+          totalAmount: order.price,
+          viewModel: viewModel,
+        ),
+      ),
+    );
+  }
 
   void _openTracking(String orderId) {
     Navigator.push(
@@ -110,15 +193,68 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
                 ),
                 Expanded(
-                  child: visibleOrders.isEmpty
-                      ? _buildEmptyState(isHistory)
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                          itemCount: visibleOrders.length,
-                          itemBuilder: (context, index) {
-                            final order = visibleOrders[index];
-                            return _buildOrderCard(order);
-                          },
+                  child: viewModel.isLoading && visibleOrders.isEmpty
+                      ? const Center(
+                          child: CircularProgressIndicator(
+                            color: WkmColors.orange,
+                          ),
+                        )
+                      : viewModel.errorMessage != null && visibleOrders.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  viewModel.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 13,
+                                    color: WkmColors.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: viewModel.loadOrders,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: WkmColors.orange,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  child: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          color: WkmColors.orange,
+                          onRefresh: viewModel.loadOrders,
+                          child: visibleOrders.isEmpty
+                              ? ListView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  children: [
+                                    SizedBox(
+                                      height: 360,
+                                      child: _buildEmptyState(isHistory),
+                                    ),
+                                  ],
+                                )
+                              : ListView.builder(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    20,
+                                  ),
+                                  itemCount: visibleOrders.length,
+                                  itemBuilder: (context, index) {
+                                    final order = visibleOrders[index];
+                                    return _buildOrderCard(order);
+                                  },
+                                ),
                         ),
                 ),
               ],
@@ -236,7 +372,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '#${order.id}',
+                      order.orderNumber,
                       style: const TextStyle(
                         fontFamily: 'Poppins',
                         fontSize: 16,
@@ -278,7 +414,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
               if (!isDone) const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  isDone ? 'Pesanan telah selesai' : 'Estimasi ± 12 menit',
+                  isDone
+                      ? (order.isCancelled
+                            ? 'Pesanan dibatalkan'
+                            : 'Pesanan telah selesai')
+                      : (order.etaLabel != null && order.etaLabel!.isNotEmpty
+                            ? 'Estimasi: ${order.etaLabel}'
+                            : 'Diperbarui ${order.updatedAt}'),
                   style: const TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 11,
@@ -292,6 +434,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              if (order.canCancel)
+                _cardAction(
+                  Icons.qr_code_2,
+                  'Bayar',
+                  () => _openPayment(order),
+                ),
               if (!isDone)
                 _cardAction(
                   Icons.track_changes,

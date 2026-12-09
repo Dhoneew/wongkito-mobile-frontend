@@ -1,44 +1,73 @@
-import 'package:flutter/material.dart';
-
-import '../../../theme/wkm_style.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/network/app_services.dart';
+import '../../../core/network/json_parser.dart';
 import '../models/notification.dart';
 
 class NotificationRepository {
-  static List<NotificationModel> _defaultNotifications() => [
-    const NotificationModel(
-      id: 'order-ready',
-      icon: Icons.takeout_dining,
-      iconBgColor: WkmColors.softOrange,
-      iconColor: WkmColors.orange,
-      title: 'Pesanan siap diambil',
-      subtitle: 'Pesanan sudah selesai dibuat',
-      target: 'orders',
-    ),
-    const NotificationModel(
-      id: 'order-processing',
-      icon: Icons.takeout_dining,
-      iconBgColor: WkmColors.softOrange,
-      iconColor: WkmColors.orange,
-      title: 'Pesanan sedang dibuat',
-      subtitle: 'Barista sedang menyiapkan pesanan',
-      target: 'orders',
-    ),
-    const NotificationModel(
-      id: 'promo-package',
-      icon: Icons.local_offer,
-      iconBgColor: WkmColors.dangerSoft,
-      iconColor: WkmColors.orange,
-      title: 'Promo paket hemat kenyang',
-      subtitle: 'Dapatkan diskon spesial hari ini',
-      isPromo: true,
-      target: 'menu',
-    ),
-  ];
+  static const bool isBackendEndpointAvailable = true;
 
-  List<NotificationModel> _notifications = _defaultNotifications();
+  final ApiClient? _customClient;
+  final List<NotificationModel> _notifications = [];
+
+  NotificationRepository({ApiClient? apiClient}) : _customClient = apiClient;
+
+  ApiClient get _client => _customClient ?? AppServices.apiClient;
 
   List<NotificationModel> getNotifications() {
     return List.unmodifiable(_notifications);
+  }
+
+  /// GET /api/customer/notifications — mengambil notifikasi milik pelanggan login.
+  Future<({List<NotificationModel> notifications, int unreadCount})>
+      fetchNotifications({int limit = 50}) async {
+    try {
+      final map = await _client.getMap(
+        '/api/customer/notifications',
+        query: {'limit': limit},
+        authenticated: true,
+      );
+      final rawList = JsonParser.asList(map['notifications']);
+      final items = rawList
+          .map((e) => NotificationModel.fromJson(JsonParser.asMap(e)))
+          .where((n) => n.id.isNotEmpty)
+          .toList();
+
+      _notifications
+        ..clear()
+        ..addAll(items);
+
+      final rawUnread = map['unreadCount'];
+      final unread = rawUnread is num
+          ? rawUnread.toInt()
+          : int.tryParse((rawUnread ?? '').toString()) ??
+              items.where((n) => !n.isRead).length;
+      return (notifications: List<NotificationModel>.unmodifiable(items), unreadCount: unread);
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) {
+        _notifications.clear();
+        return (notifications: const <NotificationModel>[], unreadCount: 0);
+      }
+      rethrow;
+    }
+  }
+
+  /// PATCH /api/customer/notifications/:id/read
+  Future<void> markAsReadRemote(String id) async {
+    markAsRead(id);
+    await _client.patch(
+      '/api/customer/notifications/$id/read',
+      authenticated: true,
+    );
+  }
+
+  /// POST /api/customer/notifications/read-all
+  Future<void> markAllAsReadRemote() async {
+    markAllAsRead();
+    await _client.post(
+      '/api/customer/notifications/read-all',
+      authenticated: true,
+    );
   }
 
   void markAsRead(String id) {
@@ -53,8 +82,7 @@ class NotificationRepository {
     }
   }
 
-  /// Kembalikan status baca demo ke kondisi awal saat user logout.
   void reset() {
-    _notifications = _defaultNotifications();
+    _notifications.clear();
   }
 }

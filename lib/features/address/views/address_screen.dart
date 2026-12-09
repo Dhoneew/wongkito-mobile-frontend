@@ -20,7 +20,11 @@ class _AddressScreenState extends State<AddressScreen> {
   void initState() {
     super.initState();
     viewModel = AddressViewModel.shared;
-    viewModel.loadAddresses();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        viewModel.loadAddresses();
+      }
+    });
   }
 
   @override
@@ -169,14 +173,23 @@ class _AddressScreenState extends State<AddressScreen> {
             children: [
               TextButton(
                 onPressed: () => _showAddressForm(address: address),
+                style: TextButton.styleFrom(
+                  foregroundColor: WkmColors.orange,
+                ),
                 child: const Text('Edit'),
               ),
               if (!address.isPrimary)
                 TextButton(
-                  onPressed: () {
-                    viewModel.setPrimaryAddress(address.id);
-                    _showMessage('Alamat utama berhasil diperbarui.');
+                  onPressed: () async {
+                    final error = await viewModel.setPrimaryAddress(address.id);
+                    if (!mounted) return;
+                    _showMessage(
+                      error ?? 'Alamat utama berhasil diperbarui.',
+                    );
                   },
+                  style: TextButton.styleFrom(
+                    foregroundColor: WkmColors.orange,
+                  ),
                   child: const Text('Jadikan Utama'),
                 ),
               TextButton(
@@ -240,8 +253,9 @@ class _AddressScreenState extends State<AddressScreen> {
 
     if (confirmed != true) return;
 
-    viewModel.deleteAddress(address.id);
-    _showMessage('Alamat berhasil dihapus.');
+    final error = await viewModel.deleteAddress(address.id);
+    if (!mounted) return;
+    _showMessage(error ?? 'Alamat berhasil dihapus.');
   }
 
   void _showAddressForm({Address? address}) {
@@ -333,17 +347,16 @@ class _AddressScreenState extends State<AddressScreen> {
                   backgroundColor: WkmColors.orange,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: () {
+                onPressed: () async {
                   FocusScope.of(dialogContext).unfocus();
 
-                  // Validator inline di dialog sudah cukup; hindari SnackBar
-                  // generik yang menutupi pesan error di bawah field.
                   if (!(formKey.currentState?.validate() ?? false)) return;
 
+                  final String? error;
                   if (address == null) {
-                    viewModel.addAddress(
+                    error = await viewModel.addAddress(
                       Address(
-                        id: DateTime.now().millisecondsSinceEpoch.toString(),
+                        id: '',
                         recipientName: nameController.text.trim(),
                         phoneNumber: phoneController.text.trim(),
                         fullAddress: addressController.text.trim(),
@@ -351,7 +364,7 @@ class _AddressScreenState extends State<AddressScreen> {
                       ),
                     );
                   } else {
-                    viewModel.updateAddress(
+                    error = await viewModel.updateAddress(
                       address.copyWith(
                         recipientName: nameController.text.trim(),
                         phoneNumber: phoneController.text.trim(),
@@ -359,6 +372,12 @@ class _AddressScreenState extends State<AddressScreen> {
                         label: labelController.text.trim(),
                       ),
                     );
+                  }
+
+                  if (!dialogContext.mounted) return;
+                  if (error != null) {
+                    _showMessage(error);
+                    return;
                   }
 
                   Navigator.pop(dialogContext);
@@ -411,9 +430,25 @@ class _AddressScreenState extends State<AddressScreen> {
             fontSize: 11,
             color: WkmColors.danger,
           ),
-          border: const OutlineInputBorder(),
-          focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: WkmColors.orange),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: WkmColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: WkmColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: WkmColors.orange),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: WkmColors.danger),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: WkmColors.danger),
           ),
         ),
       ),

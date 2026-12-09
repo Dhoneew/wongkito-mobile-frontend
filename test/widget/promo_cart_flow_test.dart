@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
-import 'package:mobile_user/features/orders/models/cart_item.dart';
 import 'package:mobile_user/features/dashboard/views/promo_detail_screen.dart';
+import 'package:mobile_user/features/menu/models/promo.dart';
+
+import '../core/mock_backend.dart';
 
 void _clearCart() {
-  final store = OrderStore.instance;
-  for (final item in List<CartItem>.from(store.cart)) {
-    store.removeItem(item);
-  }
+  OrderStore.instance.reset();
 }
 
 void main() {
@@ -18,13 +17,17 @@ void main() {
     tester,
   ) async {
     final store = OrderStore.instance;
+    final promo = Promo.fromJson(MockBackendHelper.samplePromoJson());
 
-    await tester.pumpWidget(const MaterialApp(home: PromoDetailScreen()));
+    await tester.pumpWidget(
+      MaterialApp(home: PromoDetailScreen(promo: promo)),
+    );
     await tester.ensureVisible(find.text('Ambil Promo'));
     await tester.tap(find.text('Ambil Promo'));
     await tester.pumpAndSettle();
 
     expect(store.cart, hasLength(1));
+    expect(store.cart.first.promoId, 'promo-1');
     expect(store.cart.first.menuName, 'Paket Hemat Kenyang');
     expect(store.cart.first.price, 25000);
     expect(store.orders, isEmpty);

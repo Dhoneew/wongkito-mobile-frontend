@@ -15,6 +15,25 @@ class Address {
     this.isPrimary = false,
   });
 
+  factory Address.fromJson(Map<String, dynamic> json) {
+    return Address(
+      id: (json['id'] ?? '').toString(),
+      recipientName: (json['recipientName'] ?? '').toString(),
+      phoneNumber: (json['phoneNumber'] ?? '').toString(),
+      fullAddress: (json['fullAddress'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      isPrimary: json['isPrimary'] == true,
+    );
+  }
+
+  Map<String, dynamic> toRequestJson() => {
+        'label': label.trim(),
+        'recipientName': recipientName.trim(),
+        'phoneNumber': phoneNumber.trim(),
+        'fullAddress': fullAddress.trim(),
+        'isPrimary': isPrimary,
+      };
+
   Address copyWith({
     String? id,
     String? recipientName,

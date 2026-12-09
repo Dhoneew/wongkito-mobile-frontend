@@ -39,12 +39,14 @@ class ApiClient {
     Map<String, dynamic>? query,
     bool authenticated = true,
     Map<String, String>? headers,
+    Duration? timeout,
   }) =>
       _send('POST', path,
           body: body,
           query: query,
           authenticated: authenticated,
-          headers: headers);
+          headers: headers,
+          timeout: timeout);
 
   Future<dynamic> put(
     String path, {
@@ -100,7 +102,9 @@ class ApiClient {
     Map<String, dynamic>? query,
     required bool authenticated,
     Map<String, String>? headers,
+    Duration? timeout,
   }) async {
+    final effectiveTimeout = timeout ?? config.requestTimeout;
     final uri = config.resolve(path, query);
     final request = http.Request(method, uri);
 
@@ -128,9 +132,9 @@ class ApiClient {
 
     final http.Response response;
     try {
-      final streamed = await _http.send(request).timeout(config.requestTimeout);
+      final streamed = await _http.send(request).timeout(effectiveTimeout);
       response = await http.Response.fromStream(streamed)
-          .timeout(config.requestTimeout);
+          .timeout(effectiveTimeout);
     } on TimeoutException {
       throw ApiException.timeout();
     } on http.ClientException {

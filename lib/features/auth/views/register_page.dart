@@ -1,13 +1,15 @@
+import 'package:flutter/material.dart';
+
+import '../../../main.dart';
+import '../../../theme/wkm_style.dart';
+import '../models/auth_models.dart';
 import '../repositories/auth_repository.dart';
 import '../viewmodels/auth_viewmodel.dart';
 
-import 'package:flutter/material.dart';
-
-import '../../../theme/wkm_style.dart';
-import '../../../main.dart';
-
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  final AuthRepository? repository;
+
+  const RegisterPage({super.key, this.repository});
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -21,8 +23,10 @@ class _RegisterPageState extends State<RegisterPage> {
   static const Color grey = WkmColors.muted;
 
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
@@ -34,7 +38,7 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   void initState() {
     super.initState();
-    viewModel = AuthViewModel(AuthRepository());
+    viewModel = AuthViewModel(widget.repository ?? AuthRepository());
     viewModel.addListener(_onAuthChanged);
   }
 
@@ -47,8 +51,10 @@ class _RegisterPageState extends State<RegisterPage> {
     viewModel.removeListener(_onAuthChanged);
     viewModel.dispose();
 
+    _nameController.dispose();
     _usernameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
 
@@ -56,17 +62,17 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   Future<void> _signUp() async {
+    if (viewModel.isLoading) return;
     if (!_formKey.currentState!.validate()) return;
-
-    // Validator inline sudah menunjukkan ketidakcocokan di bawah field.
-    // Cegah submit tanpa menambah SnackBar yang sama seperti notifikasi.
     if (_passwordController.text != _confirmPasswordController.text) return;
 
     FocusScope.of(context).unfocus();
 
     final success = await viewModel.register(
+      name: _nameController.text,
       username: _usernameController.text,
       email: _emailController.text,
+      phone: _phoneController.text,
       password: _passwordController.text,
     );
 
@@ -92,6 +98,7 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
     );
 
+    // Backend POST /api/customer/auth/register mengembalikan token sesi aktif.
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const MainNavigation()),
@@ -101,6 +108,8 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final pwd = _passwordController.text;
+
     return Scaffold(
       backgroundColor: bg,
       body: SafeArea(
@@ -117,17 +126,15 @@ class _RegisterPageState extends State<RegisterPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // LOGO WKM
                   Image.asset(
                     'assets/images/Logo ada nama.png',
-                    height: 100,
+                    height: 92,
                     errorBuilder: (context, error, stackTrace) =>
-                        const Icon(Icons.local_cafe, size: 80, color: orange),
+                        const Icon(Icons.local_cafe, size: 72, color: orange),
                   ),
 
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
 
-                  // JUDUL
                   const Text(
                     'Buat Akun',
                     style: TextStyle(
@@ -138,9 +145,20 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
 
-                  // INPUT 1: USERNAME
+                  // NAMA LENGKAP (opsional, divalidasi bila diisi)
+                  _buildInputField(
+                    controller: _nameController,
+                    hintText: 'Nama Lengkap (opsional)',
+                    icon: Icons.badge_outlined,
+                    validator: (val) =>
+                        viewModel.validatePersonName(val ?? '', required: false),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // USERNAME
                   _buildInputField(
                     controller: _usernameController,
                     hintText: 'Nama Pengguna',
@@ -148,9 +166,9 @@ class _RegisterPageState extends State<RegisterPage> {
                     validator: (val) => viewModel.validateUsername(val ?? ''),
                   ),
 
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                  // INPUT 2: EMAIL
+                  // EMAIL
                   _buildInputField(
                     controller: _emailController,
                     hintText: 'Email',
@@ -159,30 +177,46 @@ class _RegisterPageState extends State<RegisterPage> {
                     validator: (val) => viewModel.validateEmail(val ?? ''),
                   ),
 
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                  // INPUT 3: PASSWORD
+                  // NOMOR TELEPON (opsional, divalidasi bila diisi)
+                  _buildInputField(
+                    controller: _phoneController,
+                    hintText: 'Nomor Telepon (opsional)',
+                    icon: Icons.phone_outlined,
+                    keyboardType: TextInputType.phone,
+                    validator: (val) =>
+                        viewModel.validatePhone(val ?? '', required: false),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // PASSWORD
                   _buildInputField(
                     controller: _passwordController,
                     hintText: 'Kata Sandi',
                     icon: Icons.key,
                     isPassword: true,
                     obscureText: _obscurePassword,
+                    onChanged: (_) => setState(() {}),
                     onToggleVisibility: () {
                       setState(() => _obscurePassword = !_obscurePassword);
                     },
-                    validator: (val) => viewModel.validatePassword(val ?? ''),
+                    validator: (val) =>
+                        viewModel.validateStrongPassword(val ?? ''),
                   ),
 
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                  // INPUT 4: CONFIRM PASSWORD
+                  // CONFIRM PASSWORD
                   _buildInputField(
                     controller: _confirmPasswordController,
                     hintText: 'Konfirmasi Kata Sandi',
                     icon: Icons.key,
                     isPassword: true,
                     obscureText: _obscureConfirmPassword,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _signUp(),
                     onToggleVisibility: () {
                       setState(
                         () =>
@@ -203,7 +237,12 @@ class _RegisterPageState extends State<RegisterPage> {
                     },
                   ),
 
-                  const SizedBox(height: 22),
+                  if (pwd.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _PasswordRulesChecklist(password: pwd),
+                  ],
+
+                  const SizedBox(height: 20),
 
                   // TOMBOL SIGN UP
                   wkmPrimaryButton(
@@ -213,131 +252,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     height: 48,
                   ),
 
-                  const SizedBox(height: 18),
-
-                  // OR WITH
-                  const Text(
-                    'atau dengan',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      color: grey,
-                    ),
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  // SOCIAL ICONS (Google & Facebook)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Google
-                      InkWell(
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Daftar Google masih simulasi. Untuk demo, '
-                                'gunakan formulir pendaftaran.',
-                              ),
-                              duration: Duration(seconds: 4),
-                            ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                            border: Border.all(color: WkmColors.border),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.04),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              'G',
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                foreground: Paint()
-                                  ..shader =
-                                      const LinearGradient(
-                                        colors: [
-                                          Color(0xFF4285F4),
-                                          Color(0xFFEA4335),
-                                          Color(0xFFFBBC05),
-                                          Color(0xFF34A853),
-                                        ],
-                                      ).createShader(
-                                        const Rect.fromLTWH(
-                                          0.0,
-                                          0.0,
-                                          24.0,
-                                          24.0,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(width: 16),
-
-                      // Facebook
-                      InkWell(
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Daftar Facebook masih simulasi. Untuk demo, '
-                                'gunakan formulir pendaftaran.',
-                              ),
-                              duration: Duration(seconds: 4),
-                            ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF1877F2),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF1877F2)
-                                    .withValues(alpha: 0.25),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: const Center(
-                            child: Text(
-                              'f',
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
 
                   // FOOTER SUDAH PUNYA AKUN
                   Row(
@@ -352,7 +267,9 @@ class _RegisterPageState extends State<RegisterPage> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => Navigator.pop(context),
+                        onPressed: viewModel.isLoading
+                            ? null
+                            : () => Navigator.pop(context),
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
@@ -382,6 +299,13 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
+  OutlineInputBorder _inputBorder(Color color, [double width = 1.2]) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
   Widget _buildInputField({
     required TextEditingController controller,
     required String hintText,
@@ -390,58 +314,110 @@ class _RegisterPageState extends State<RegisterPage> {
     bool obscureText = false,
     VoidCallback? onToggleVisibility,
     TextInputType keyboardType = TextInputType.text,
+    TextInputAction textInputAction = TextInputAction.next,
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
     String? Function(String?)? validator,
   }) {
+    return TextFormField(
+      controller: controller,
+      obscureText: isPassword ? obscureText : false,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      onChanged: onChanged,
+      onFieldSubmitted: onSubmitted,
+      style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: dark),
+      validator: validator,
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          color: grey,
+        ),
+        prefixIcon: Icon(icon, color: WkmColors.orange, size: 19),
+        filled: true,
+        fillColor: Colors.white,
+        errorStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 11,
+          color: WkmColors.danger,
+        ),
+        suffixIcon: isPassword
+            ? IconButton(
+                icon: Icon(
+                  obscureText
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  color: grey,
+                  size: 18,
+                ),
+                onPressed: onToggleVisibility,
+              )
+            : null,
+        enabledBorder: _inputBorder(WkmColors.orange),
+        focusedBorder: _inputBorder(WkmColors.orange, 1.5),
+        errorBorder: _inputBorder(WkmColors.danger),
+        focusedErrorBorder: _inputBorder(WkmColors.danger, 1.5),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+      ),
+    );
+  }
+}
+
+class _PasswordRulesChecklist extends StatelessWidget {
+  final String password;
+
+  const _PasswordRulesChecklist({required this.password});
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = <(String, bool)>[
+      ('Minimal 8 karakter', AuthValidators.hasMinLength(password)),
+      ('Huruf besar (A-Z)', AuthValidators.hasUpperCase(password)),
+      ('Huruf kecil (a-z)', AuthValidators.hasLowerCase(password)),
+      ('Angka (0-9)', AuthValidators.hasDigit(password)),
+      ('Simbol (!@#-_ dll)', AuthValidators.hasSymbol(password)),
+      ('Tanpa spasi', AuthValidators.hasNoSpaces(password)),
+    ];
+
     return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: WkmColors.orange, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: WkmColors.border),
       ),
-      child: TextFormField(
-        controller: controller,
-        obscureText: isPassword ? obscureText : false,
-        keyboardType: keyboardType,
-        style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: dark),
-        validator: validator,
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 13,
-            color: grey,
-          ),
-          prefixIcon: Icon(icon, color: WkmColors.orange, size: 19),
-          errorStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 11,
-            color: WkmColors.danger,
-          ),
-          suffixIcon: isPassword
-              ? IconButton(
-                  icon: Icon(
-                    obscureText
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    color: grey,
-                    size: 18,
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        children: rules
+            .map(
+              (rule) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle,
+                    size: 14,
+                    color: rule.$2 ? WkmColors.success : WkmColors.disabled,
                   ),
-                  onPressed: onToggleVisibility,
-                )
-              : null,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
-        ),
+                  const SizedBox(width: 4),
+                  Text(
+                    rule.$1,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 10.5,
+                      color: rule.$2 ? WkmColors.dark : WkmColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            )
+            .toList(),
       ),
     );
   }

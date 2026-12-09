@@ -10,10 +10,7 @@ class OrderStore extends ChangeNotifier {
     viewModel.addListener(notifyListeners);
   }
 
-  // Satu repository untuk seluruh aplikasi.
   static final OrderRepository _repository = OrderRepository();
-
-  // Satu ViewModel yang digunakan bersama.
   static final OrderViewModel _sharedViewModel = OrderViewModel(_repository);
 
   static final OrderStore instance = OrderStore._(_sharedViewModel);
@@ -60,11 +57,15 @@ class OrderStore extends ChangeNotifier {
   void updateItemNote(CartItem item, String note) =>
       viewModel.updateItemNote(item, note);
 
-  String? checkout() => viewModel.checkout();
+  Future<Order?> submitCheckout({String? addressId}) =>
+      viewModel.submitCheckout(addressId: addressId);
 
-  bool cancelOrder(String orderId) => viewModel.cancelOrder(orderId);
+  Future<void> loadOrders() => viewModel.loadOrders();
 
-  bool markOrderPaid(String orderId) => viewModel.markOrderPaid(orderId);
+  Future<Order?> cancelOrder(String orderId) =>
+      viewModel.cancelOrderRemote(orderId);
+
+  void reset() => viewModel.reset();
 
   @override
   void dispose() {

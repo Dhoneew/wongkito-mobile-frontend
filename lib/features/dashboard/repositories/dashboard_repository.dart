@@ -1,13 +1,43 @@
+import '../../menu/models/ai_recommendation.dart';
 import '../../menu/models/menu.dart';
+import '../../menu/models/promo.dart';
 import '../../menu/repositories/menu_repository.dart';
 
 class DashboardRepository {
-  /// Dashboard memakai sumber katalog yang sama dengan halaman Menu supaya
-  /// nama, harga, deskripsi, dan kategori tidak berbeda antar   halaman.
-  final MenuRepository _menuRepository = MenuRepository();
+  final MenuRepository _menuRepository;
 
-  List<Menu> getRecommendedMenus() {
-    // Tiga kartu pertama cukup untuk baris rekomendasi di dashboard.
-    return _menuRepository.getMenus().take(3).toList();
+  DashboardRepository([MenuRepository? menuRepository])
+      : _menuRepository = menuRepository ?? MenuRepository.shared;
+
+  List<Menu> getMenus() => _menuRepository.getMenus();
+
+  List<Promo> getPromos() => _menuRepository.getPromos();
+
+  Future<List<Menu>> fetchMenus() => _menuRepository.fetchMenus();
+
+  Future<List<Promo>> fetchPromos() => _menuRepository.fetchPromos();
+
+  Future<Promo> fetchPromoDetail(String id) =>
+      _menuRepository.fetchPromoDetail(id);
+
+  Future<AiRecommendationResult> fetchAiRecommendations({
+    String preference = '',
+    int limit = 3,
+  }) =>
+      _menuRepository.fetchAiRecommendations(
+        preference: preference,
+        limit: limit,
+      );
+
+  Future<AiRecommendationResult?> fetchLatestAiRecommendations() =>
+      _menuRepository.fetchLatestAiRecommendations();
+
+  Menu? getHighlightMenu() {
+    final menus = _menuRepository.getMenus();
+    if (menus.isEmpty) return null;
+    return menus.firstWhere(
+      (menu) => menu.popular && menu.canOrder,
+      orElse: () => menus.first,
+    );
   }
 }
