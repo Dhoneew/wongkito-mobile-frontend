@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../auth/models/auth_models.dart';
 import '../repositories/profile_repository.dart';
 import '../viewmodels/profile_viewmodel.dart';
 import '../../../theme/wkm_style.dart';
@@ -18,9 +19,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _nameController = TextEditingController();
   final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _currentPasswordController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  bool _obscureCurrentPassword = true;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
@@ -29,19 +33,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
 
     viewModel = ProfileViewModel(ProfileRepository.instance);
+    viewModel.addListener(_onChanged);
     viewModel.loadProfile();
 
     final profile = viewModel.profile;
     _nameController.text = profile?.name ?? '';
     _usernameController.text = profile?.username ?? '';
     _emailController.text = profile?.email ?? '';
+    _phoneController.text = profile?.phone ?? '';
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    viewModel.removeListener(_onChanged);
     _nameController.dispose();
     _usernameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
+    _currentPasswordController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     viewModel.dispose();
@@ -175,18 +188,48 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 prefixIcon: Icons.email_outlined,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
+                validator: (value) => AuthValidators.validateEmail(value ?? ''),
+              ),
+              const SizedBox(height: 16),
+
+              // NOMOR TELEPON
+              _buildTextField(
+                controller: _phoneController,
+                labelText: 'Nomor Telepon',
+                hintText: '0812xxxxxxxx (opsional)',
+                prefixIcon: Icons.phone_outlined,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                validator: (value) =>
+                    AuthValidators.validatePhone(value ?? '', required: false),
+              ),
+              const SizedBox(height: 16),
+
+              // PASSWORD SAAT INI (wajib jika ingin mengganti password)
+              _buildTextField(
+                controller: _currentPasswordController,
+                labelText: 'Password Saat Ini (jika ganti password)',
+                hintText: 'Password Saat Ini',
+                prefixIcon: Icons.lock_outline,
+                isPassword: true,
+                obscureText: _obscureCurrentPassword,
+                textInputAction: TextInputAction.next,
+                onToggleObscure: () {
+                  setState(
+                    () => _obscureCurrentPassword = !_obscureCurrentPassword,
+                  );
+                },
                 validator: (value) {
-                  final email = value?.trim() ?? '';
-                  if (email.isEmpty) return 'Email wajib diisi';
-                  if (!ProfileViewModel.emailPattern.hasMatch(email)) {
-                    return 'Format email tidak valid';
+                  if (_passwordController.text.isNotEmpty &&
+                      (value == null || value.isEmpty)) {
+                    return 'Password saat ini wajib diisi';
                   }
                   return null;
                 },
               ),
               const SizedBox(height: 16),
 
-              // PASSWORD (opsional, kosongkan jika tidak diubah)
+              // PASSWORD BARU (opsional, kosongkan jika tidak diubah)
               _buildTextField(
                 controller: _passwordController,
                 labelText: 'Password Baru (opsional)',
@@ -200,8 +243,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 },
                 validator: (value) {
                   if (value == null || value.isEmpty) return null;
-                  if (value.length < 6) return 'Password minimal 6 karakter';
-                  return null;
+                  return AuthValidators.validateStrongPassword(value);
                 },
               ),
               const SizedBox(height: 16),
@@ -240,6 +282,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               wkmPrimaryButton(
                 label: 'Simpan Perubahan',
                 onPressed: _saveProfile,
+                loading: viewModel.isSaving,
               ),
               const SizedBox(height: 24),
             ],
@@ -350,22 +393,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
     FocusScope.of(context).unfocus();
-
-    // Error inline sudah tampil di masing-masing field; tidak perlu SnackBar
-    // generik yang mengulang pesan yang sama.
+    if (viewModel.isSaving) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final wantsPasswordChange = _passwordController.text.isNotEmpty;
 
-    final error = viewModel.updateProfile(
+    final error = await viewModel.saveProfileRemote(
       name: _nameController.text,
       username: _usernameController.text,
       email: _emailController.text,
-      password: _passwordController.text,
+      phone: _phoneController.text,
+      currentPassword: _currentPasswordController.text,
+      newPassword: _passwordController.text,
       confirmPassword: _confirmPasswordController.text,
     );
+
+    if (!mounted) return;
 
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -378,8 +423,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       SnackBar(
         content: Text(
           wantsPasswordChange
-              ? 'Profil berhasil diperbarui. Ganti password masih simulasi lokal dan belum tersimpan.'
-              : 'Profil berhasil diperbarui',
+              ? 'Profil dan password berhasil diperbarui.'
+              : 'Profil berhasil diperbarui.',
         ),
         backgroundColor: WkmColors.success,
       ),

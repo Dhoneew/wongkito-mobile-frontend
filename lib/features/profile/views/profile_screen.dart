@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../address/viewmodels/address_viewmodel.dart';
+import '../../../data/order_store.dart';
 import '../../auth/repositories/auth_repository.dart';
 import '../../auth/viewmodels/auth_viewmodel.dart';
 import '../../notification/viewmodels/notification_viewmodel.dart';
@@ -36,6 +37,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     viewModel.addListener(_onProfileChanged);
     viewModel.loadProfile();
     authViewModel = AuthViewModel(AuthRepository());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        viewModel.fetchProfile();
+      }
+    });
   }
 
   void _onProfileChanged() {
@@ -172,13 +178,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         break;
 
       case 'order_history':
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const MainNavigation(initialIndex: 2),
-          ),
-          (route) => false,
-        );
+        OrderStore.instance.viewModel.selectOrderTab(1);
+        if (widget.onNavigateTab != null) {
+          widget.onNavigateTab!(2);
+        } else {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const MainNavigation(initialIndex: 2),
+            ),
+            (route) => false,
+          );
+        }
         break;
 
       case 'help':
@@ -239,12 +250,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (shouldLogout == true && context.mounted) {
-      authViewModel.logout();
-      // Bersihkan data demo supaya akun berikutnya tidak mewarisi profil,
-      // alamat, atau status baca notifikasi dari akun sebelumnya.
+      await authViewModel.logout();
+      if (!context.mounted) return;
       ProfileRepository.instance.reset();
       AddressViewModel.shared.reset();
       NotificationViewModel.shared.reset();
+      OrderStore.instance.reset();
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),

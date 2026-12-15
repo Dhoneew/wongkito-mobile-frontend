@@ -1,16 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_user/core/network/api_exception.dart';
 import 'package:mobile_user/features/orders/models/cart_item.dart';
 import 'package:mobile_user/features/orders/repositories/order_repository.dart';
 
+import '../../core/mock_backend.dart';
+
 void main() {
-  late OrderRepository repository;
-
-  setUp(() {
-    repository = OrderRepository();
-  });
-
   CartItem createItem({int quantity = 1}) {
     return CartItem(
+      menuItemId: 'menu-1',
       menuName: 'Kopi Susu Wong Kito',
       menuImage: 'assets/images/kopi.png',
       price: 18000,
@@ -23,12 +21,14 @@ void main() {
 
   group('OrderRepository', () {
     test('menambahkan item ke keranjang', () {
+      final repository = OrderRepository();
       repository.addItem(createItem());
 
       expect(repository.cart.length, 1);
     });
 
     test('menghitung total keranjang', () {
+      final repository = OrderRepository();
       repository.addItem(createItem(quantity: 2));
 
       expect(repository.cartTotal, 36000);
@@ -36,6 +36,7 @@ void main() {
     });
 
     test('mengubah kuantitas item', () {
+      final repository = OrderRepository();
       final item = createItem();
       repository.addItem(item);
       repository.updateQuantity(item, 3);
@@ -45,6 +46,7 @@ void main() {
     });
 
     test('menghapus item dari keranjang', () {
+      final repository = OrderRepository();
       final item = createItem();
       repository.addItem(item);
       repository.removeItem(item);
@@ -52,19 +54,36 @@ void main() {
       expect(repository.cart, isEmpty);
     });
 
-    test('checkout menyimpan pesanan', () {
+    test('checkoutRemote mengirim ke backend dan mengosongkan keranjang',
+        () async {
+      final mock = MockBackendHelper.createClient((_) async =>
+          MockBackendHelper.jsonResponse(
+            {
+              'order': MockBackendHelper.sampleOrderJson(
+                id: 'ord-101',
+                orderNumber: 'WK-101',
+                total: 36000,
+              ),
+            },
+            statusCode: 201,
+          ));
+      final repository = OrderRepository(apiClient: mock.client);
       repository.addItem(createItem(quantity: 2));
-      repository.checkout();
 
+      final order = await repository.checkoutRemote(idempotencyKey: 'key-1');
+
+      expect(order.orderNumber, 'WK-101');
+      expect(order.price, 36000);
       expect(repository.orders.length, 1);
-      expect(repository.orders.first.id, 'WK-101');
-      expect(repository.orders.first.price, 36000);
       expect(repository.cart, isEmpty);
     });
 
-    test('checkout tidak membuat pesanan jika keranjang kosong', () {
-      repository.checkout();
-
+    test('checkoutRemote menolak jika keranjang kosong', () async {
+      final repository = OrderRepository();
+      await expectLater(
+        repository.checkoutRemote(idempotencyKey: 'key-empty'),
+        throwsA(isA<ApiException>()),
+      );
       expect(repository.orders, isEmpty);
     });
   });

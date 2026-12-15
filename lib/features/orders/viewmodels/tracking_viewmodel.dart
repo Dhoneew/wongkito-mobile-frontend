@@ -1,17 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../models/order.dart';
 import '../repositories/order_repository.dart';
 
+/// ViewModel tracking pesanan berbasis status nyata dari backend
+/// (`GET /api/customer/orders/:id`). Tidak ada simulasi progres status lokal.
 class TrackingViewModel extends ChangeNotifier {
-  static const String statusProcessing = 'Sedang Diproses';
-  static const String statusReady = 'Siap Diantar';
-  static const String statusCompleted = 'Selesai';
-
-  static const List<String> statusFlow = [
-    statusProcessing,
-    statusReady,
-    statusCompleted,
+  static const List<String> backendFlow = [
+    'pending',
+    'accepted',
+    'processing',
+    'ready',
+    'completed',
   ];
 
   final OrderRepository repository;
@@ -19,69 +22,91 @@ class TrackingViewModel extends ChangeNotifier {
 
   TrackingViewModel({required this.repository, required this.orderId});
 
-  Order? get order {
+  bool _isLoading = false;
+  String? _errorMessage;
+  Timer? _pollTimer;
+  bool _disposed = false;
+
+  Order? get order => repository.getOrderById(orderId);
+
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+  bool get isOrderFound => order != null;
+
+  String get backendStatus => order?.backendStatus ?? 'pending';
+  String get status => order?.status ?? 'Pesanan Tidak Ditemukan';
+
+  bool get isPending => backendStatus == 'pending';
+  bool get isAccepted => backendStatus == 'accepted';
+  bool get isProcessing => backendStatus == 'processing';
+  bool get isReady => backendStatus == 'ready';
+  bool get isCompleted => backendStatus == 'completed';
+  bool get isCancelled => backendStatus == 'cancelled';
+  bool get isTerminal => isCompleted || isCancelled;
+
+  int get currentStepIndex {
+    final idx = backendFlow.indexOf(backendStatus);
+    return idx == -1 ? 0 : idx;
+  }
+
+  int get total => order?.price ?? 0;
+  String get items => order?.items ?? '';
+  String get orderNumber => order?.orderNumber ?? orderId;
+  String get orderType => order?.orderType ?? '';
+  String get tableNumber => order?.tableNumber ?? '';
+  String get paymentMethod => order?.paymentMethod ?? '';
+  String get paymentStatus => order?.paymentStatus ?? '';
+  String get note => order?.note ?? '';
+  List<Map<String, dynamic>> get details => order?.details ?? const [];
+
+  Future<void> fetchStatus({bool silent = false}) async {
+    if (_disposed) return;
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
+
     try {
-      return repository.allOrders.firstWhere((item) => item.id == orderId);
+      await repository.fetchOrderDetail(orderId);
+      _errorMessage = null;
+      if (isTerminal) {
+        stopPolling();
+      }
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
     } catch (_) {
-      return null;
+      _errorMessage = 'Gagal memperbarui status pesanan.';
+    } finally {
+      if (!_disposed) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  /// Hanya pesanan yang dibuat dalam sesi ini yang bisa disimulasikan.
-  bool get isLiveOrder => repository.orders.any((item) => item.id == orderId);
-
-  String get status => order?.status ?? 'Pesanan Tidak Ditemukan';
-
-  bool get isProcessing => status == statusProcessing;
-
-  bool get isCompleted => status == statusCompleted;
-
-  bool get isReady => status == statusReady;
-
-  bool get isOrderFound => order != null;
-
-  int get currentStepIndex {
-    final index = statusFlow.indexOf(status);
-    return index == -1 ? 0 : index;
+  /// Polling terkendali ke backend (default 8 detik) sampai status terminal.
+  void startPolling({Duration interval = const Duration(seconds: 8)}) {
+    stopPolling();
+    if (isTerminal) return;
+    _pollTimer = Timer.periodic(interval, (_) {
+      if (_disposed || isTerminal) {
+        stopPolling();
+        return;
+      }
+      fetchStatus(silent: true);
+    });
   }
 
-  String? get nextStatus {
-    if (!isLiveOrder) return null;
-    final index = statusFlow.indexOf(status);
-    if (index == -1 || index >= statusFlow.length - 1) return null;
-    return statusFlow[index + 1];
+  void stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
   }
 
-  bool get canAdvance => nextStatus != null;
-
-  int get total => order?.price ?? 0;
-
-  String get items => order?.items ?? '';
-
-  String get orderType => order?.orderType ?? '';
-
-  String get tableNumber => order?.tableNumber ?? '';
-
-  String get paymentMethod => order?.paymentMethod ?? '';
-
-  String get paymentStatus => order?.paymentStatus ?? '';
-
-  String get note => order?.note ?? '';
-
-  List<Map<String, dynamic>> get details => order?.details ?? const [];
-
-  void updateStatus(String newStatus) {
-    repository.updateOrderStatus(orderId, newStatus);
-    notifyListeners();
-  }
-
-  /// Melangkah ke status berikutnya dalam alur simulasi.
-  void advanceStatus() {
-    final next = nextStatus;
-    if (next != null) updateStatus(next);
-  }
-
-  void refresh() {
-    notifyListeners();
+  @override
+  void dispose() {
+    _disposed = true;
+    stopPolling();
+    super.dispose();
   }
 }

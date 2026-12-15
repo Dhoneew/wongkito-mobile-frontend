@@ -1,74 +1,108 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../profile/models/profile.dart';
 import '../../profile/repositories/profile_repository.dart';
+import '../models/auth_models.dart';
 import '../models/auth_user.dart';
 import '../repositories/auth_repository.dart';
 
 class AuthViewModel extends ChangeNotifier {
-  static final RegExp emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
   final AuthRepository repository;
 
-  AuthViewModel(this.repository);
+  AuthViewModel(this.repository) {
+    _currentUser = repository.currentUser;
+  }
 
   AuthUser? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
   String? _successMessage;
+  String? _devOtp;
+  int? _otpExpiresInMinutes;
 
   AuthUser? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   String? get successMessage => _successMessage;
 
+  /// Hanya terisi apabila backend mengembalikan `devOtp` (development mode).
+  String? get devOtp => _devOtp;
+  int? get otpExpiresInMinutes => _otpExpiresInMinutes;
+
   bool get hasUser => _currentUser != null;
   bool get hasActiveSession => repository.currentUser != null;
 
-  /// Pesan validasi yang dipakai bersama oleh form login, register, dan lupa password.
-  String? validateEmail(String value) {
-    final email = value.trim();
-    if (email.isEmpty) return 'Email wajib diisi';
-    if (!emailPattern.hasMatch(email)) return 'Format email tidak valid';
-    return null;
-  }
+  // VALIDATORS (diselaraskan dengan backend)
 
-  String? validateUsername(String value) {
-    if (value.trim().isEmpty) return 'Username wajib diisi';
-    return null;
-  }
+  String? validateLoginIdentifier(String value) =>
+      AuthValidators.validateLoginIdentifier(value);
 
-  String? validatePassword(String value, {int minLength = 6}) {
-    if (value.isEmpty) return 'Kata sandi wajib diisi';
-    if (value.length < minLength) return 'Minimal $minLength karakter';
-    return null;
-  }
+  String? validateEmail(String value) => AuthValidators.validateEmail(value);
 
-  bool isPasswordStrong(String password) {
-    final hasMin8Chars = password.length >= 8;
-    final hasLetter = RegExp(r'[A-Za-z]').hasMatch(password);
-    final hasNumber = RegExp(r'[0-9]').hasMatch(password);
+  String? validateUsername(String value) =>
+      AuthValidators.validateUsername(value);
 
-    return hasMin8Chars && hasLetter && hasNumber;
-  }
+  String? validatePersonName(String value, {bool required = false}) =>
+      AuthValidators.validatePersonName(value, required: required);
 
-  bool passwordsMatch(String password, String confirmation) {
-    return password.isNotEmpty &&
-        confirmation.isNotEmpty &&
-        password == confirmation;
+  String? validatePhone(String value, {bool required = false}) =>
+      AuthValidators.validatePhone(value, required: required);
+
+  String? validateLoginPassword(String value) =>
+      AuthValidators.validateLoginPassword(value);
+
+  String? validateStrongPassword(String value) =>
+      AuthValidators.validateStrongPassword(value);
+
+  String? validateOtp(String value) => AuthValidators.validateOtp(value);
+
+  bool isPasswordStrong(String password) =>
+      AuthValidators.isStrongPassword(password);
+
+  bool passwordsMatch(String password, String confirmation) =>
+      password.isNotEmpty &&
+      confirmation.isNotEmpty &&
+      password == confirmation;
+
+  // SESSION RESTORE
+
+  Future<bool> restoreSession() async {
+    if (_isLoading) return false;
+    _setLoading(true);
+    try {
+      final user = await repository.restoreSession();
+      _currentUser = user;
+      if (user != null) {
+        _syncProfile(user);
+      }
+      _isLoading = false;
+      notifyListeners();
+      return user != null;
+    } catch (_) {
+      _currentUser = null;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
   }
 
   // LOGIN
 
-  Future<bool> login({required String email, required String password}) async {
-    final emailError = validateEmail(email);
-    if (emailError != null) {
-      _errorMessage = emailError;
+  Future<bool> login({
+    required String identifier,
+    required String password,
+  }) async {
+    if (_isLoading) return false;
+
+    final idError = validateLoginIdentifier(identifier);
+    if (idError != null) {
+      _errorMessage = idError;
       notifyListeners();
       return false;
     }
 
-    final passwordError = validatePassword(password);
+    final passwordError = validateLoginPassword(password);
     if (passwordError != null) {
       _errorMessage = passwordError;
       notifyListeners();
@@ -76,24 +110,22 @@ class AuthViewModel extends ChangeNotifier {
     }
 
     _setLoading(true);
-
     try {
-      _currentUser = await repository.login(
-        email: email.trim(),
+      final user = await repository.login(
+        identifier: identifier,
         password: password,
       );
-
-      _syncProfile(_currentUser!);
-      _setLoading(false);
-      _successMessage = 'Login simulasi berhasil!';
+      _currentUser = user;
+      _syncProfile(user);
+      _isLoading = false;
+      _successMessage = 'Login berhasil! Selamat datang, ${user.displayName}.';
       notifyListeners();
-
       return true;
-    } catch (e) {
-      _setLoading(false);
-      _errorMessage = 'Login gagal. Silakan coba kembali.';
-      notifyListeners();
-
+    } on ApiException catch (e) {
+      _fail(e.message);
+      return false;
+    } catch (_) {
+      _fail('Login gagal. Silakan coba kembali.');
       return false;
     }
   }
@@ -101,10 +133,21 @@ class AuthViewModel extends ChangeNotifier {
   // REGISTER
 
   Future<bool> register({
+    String? name,
     required String username,
     required String email,
+    String phone = '',
     required String password,
   }) async {
+    if (_isLoading) return false;
+
+    final nameError = validatePersonName(name ?? '', required: false);
+    if (nameError != null) {
+      _errorMessage = nameError;
+      notifyListeners();
+      return false;
+    }
+
     final usernameError = validateUsername(username);
     if (usernameError != null) {
       _errorMessage = usernameError;
@@ -119,7 +162,14 @@ class AuthViewModel extends ChangeNotifier {
       return false;
     }
 
-    final passwordError = validatePassword(password);
+    final phoneError = validatePhone(phone, required: false);
+    if (phoneError != null) {
+      _errorMessage = phoneError;
+      notifyListeners();
+      return false;
+    }
+
+    final passwordError = validateStrongPassword(password);
     if (passwordError != null) {
       _errorMessage = passwordError;
       notifyListeners();
@@ -127,32 +177,34 @@ class AuthViewModel extends ChangeNotifier {
     }
 
     _setLoading(true);
-
     try {
-      _currentUser = await repository.register(
-        username: username.trim(),
-        email: email.trim(),
+      final user = await repository.register(
+        name: name,
+        username: username,
+        email: email,
+        phone: phone,
         password: password,
       );
-
-      _syncProfile(_currentUser!, name: username.trim());
-      _setLoading(false);
-      _successMessage = 'Akun berhasil dibuat!';
+      _currentUser = user;
+      _syncProfile(user);
+      _isLoading = false;
+      _successMessage = 'Akun berhasil dibuat! Selamat datang di Warkop Wong Kito.';
       notifyListeners();
-
       return true;
-    } catch (e) {
-      _setLoading(false);
-      _errorMessage = 'Registrasi gagal. Silakan coba kembali.';
-      notifyListeners();
-
+    } on ApiException catch (e) {
+      _fail(e.message);
+      return false;
+    } catch (_) {
+      _fail('Registrasi gagal. Silakan coba kembali.');
       return false;
     }
   }
 
-  // FORGOT PASSWORD
+  // FORGOT PASSWORD (OTP)
 
-  Future<bool> sendResetLink(String email) async {
+  Future<bool> requestPasswordResetOtp(String email) async {
+    if (_isLoading) return false;
+
     final emailError = validateEmail(email);
     if (emailError != null) {
       _errorMessage = emailError;
@@ -161,35 +213,35 @@ class AuthViewModel extends ChangeNotifier {
     }
 
     _setLoading(true);
+    _devOtp = null;
+    _otpExpiresInMinutes = null;
 
     try {
-      final result = await repository.sendResetLink(email.trim());
-
-      _setLoading(false);
-
-      if (result) {
-        _successMessage = 'Link reset berhasil disiapkan (simulasi).';
-      } else {
-        _errorMessage = 'Gagal menyiapkan link reset.';
-      }
-
+      final result = await repository.forgotPassword(email);
+      _devOtp = result.devOtp;
+      _otpExpiresInMinutes = result.expiresInMinutes;
+      _isLoading = false;
+      _successMessage = result.message;
       notifyListeners();
-      return result;
-    } catch (e) {
-      _setLoading(false);
-      _errorMessage = 'Terjadi kesalahan. Silakan coba kembali.';
-      notifyListeners();
-
+      return true;
+    } on ApiException catch (e) {
+      _fail(e.message);
+      return false;
+    } catch (_) {
+      _fail('Gagal mengirim kode OTP. Silakan coba kembali.');
       return false;
     }
   }
 
-  // RESET PASSWORD
+  // RESET PASSWORD (OTP)
 
   Future<bool> resetPassword({
     required String email,
+    required String otpCode,
     required String newPassword,
   }) async {
+    if (_isLoading) return false;
+
     final emailError = validateEmail(email);
     if (emailError != null) {
       _errorMessage = emailError;
@@ -197,46 +249,52 @@ class AuthViewModel extends ChangeNotifier {
       return false;
     }
 
-    if (!isPasswordStrong(newPassword)) {
-      _errorMessage =
-          'Password minimal 8 karakter dan mengandung huruf serta angka.';
+    final otpError = validateOtp(otpCode);
+    if (otpError != null) {
+      _errorMessage = otpError;
+      notifyListeners();
+      return false;
+    }
+
+    final passwordError = validateStrongPassword(newPassword);
+    if (passwordError != null) {
+      _errorMessage = passwordError;
       notifyListeners();
       return false;
     }
 
     _setLoading(true);
-
     try {
-      final result = await repository.resetPassword(
-        email: email.trim(),
+      final message = await repository.resetPassword(
+        email: email,
+        otpCode: otpCode,
         newPassword: newPassword,
       );
-
-      _setLoading(false);
-
-      if (result) {
-        _successMessage = 'Password berhasil diubah (simulasi).';
-      } else {
-        _errorMessage = 'Gagal mengubah password.';
-      }
-
+      _isLoading = false;
+      _successMessage = message;
       notifyListeners();
-      return result;
-    } catch (e) {
-      _setLoading(false);
-      _errorMessage = 'Terjadi kesalahan. Silakan coba kembali.';
-      notifyListeners();
-
+      return true;
+    } on ApiException catch (e) {
+      _fail(e.message);
+      return false;
+    } catch (_) {
+      _fail('Gagal memperbarui password. Silakan coba kembali.');
       return false;
     }
   }
 
   // LOGOUT
 
-  void logout() {
-    repository.logout();
-    _currentUser = null;
-    notifyListeners();
+  Future<void> logout() async {
+    if (_isLoading) return;
+    _setLoading(true);
+    try {
+      await repository.logout();
+    } finally {
+      _currentUser = null;
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   // STATE MANAGEMENT
@@ -254,20 +312,20 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Menyambungkan akun yang berhasil login ke data profil yang ditampilkan.
-  /// Tanpa penyimpanan baru: cukup memakai singleton ProfileRepository.
-  void _syncProfile(AuthUser user, {String? name}) {
-    final localPart = user.email.split('@').first;
-    final derivedName = localPart.isEmpty
-        ? 'Pelanggan Wong Kito'
-        : localPart[0].toUpperCase() + localPart.substring(1);
+  void _fail(String message) {
+    _isLoading = false;
+    _errorMessage = message;
+    notifyListeners();
+  }
 
+  void _syncProfile(AuthUser user) {
     ProfileRepository.instance.updateProfile(
       Profile(
-        name: name ?? derivedName,
+        name: user.displayName,
         description: 'Kelola informasi akun Anda',
         username: user.username,
         email: user.email,
+        phone: user.phone,
       ),
     );
   }

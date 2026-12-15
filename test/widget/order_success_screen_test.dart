@@ -1,79 +1,62 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
-import 'package:mobile_user/features/orders/models/cart_item.dart';
+import 'package:mobile_user/features/orders/models/order.dart';
 import 'package:mobile_user/features/orders/views/order_success_screen.dart';
 
+import '../core/mock_backend.dart';
+
 void main() {
-  testWidgets('halaman sukses menampilkan ringkasan pesanan yang baru dibuat', (
-    tester,
-  ) async {
+  testWidgets('halaman sukses menampilkan ringkasan pesanan cash dari backend',
+      (tester) async {
     final store = OrderStore.instance;
-    store.setPaymentMethod('Bayar Kasir (Cash / Tunai)');
-    store.addItem(
-      CartItem(
-        menuName: 'Kopi Susu',
-        menuImage: 'assets/images/kopi_susu.png',
-        price: 18000,
-        sugarLevel: 'Normal (100%)',
-        extraShot: false,
-        temperature: 'Ice (Dingin)',
-        quantity: 1,
+    store.reset();
+
+    final order = Order.fromBackendJson(
+      MockBackendHelper.sampleOrderJson(
+        id: 'ord-cash-1',
+        orderNumber: 'WK-301',
+        paymentMethod: 'cash',
+        paymentStatus: 'unpaid',
+        total: 18000,
       ),
     );
-
-    final orderId = store.checkout()!;
+    store.viewModel.repository.upsertOrder(order);
 
     await tester.pumpWidget(
-      MaterialApp(home: OrderSuccessScreen(orderId: orderId)),
+      const MaterialApp(home: OrderSuccessScreen(orderId: 'ord-cash-1')),
     );
 
     expect(find.text('Pesanan Berhasil Dibuat!'), findsOneWidget);
-    expect(
-      find.text(
-        'Pesananmu sudah kami terima. Bayar di kasir saat mengambil pesanan.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.textContaining('#$orderId'), findsWidgets);
-    expect(find.text('1x Kopi Susu'), findsOneWidget);
+    expect(find.text('1x Kopi Susu Wong Kito'), findsOneWidget);
     expect(find.text('Rp18.000'), findsWidgets);
-    expect(find.text('Bayar Kasir (Cash / Tunai)'), findsOneWidget);
     expect(find.text('Lihat Status Pesanan'), findsOneWidget);
     expect(find.text('Kembali ke Home'), findsOneWidget);
   });
 
-  testWidgets('sukses QRIS memakai judul pembayaran setelah dikonfirmasi', (
-    tester,
-  ) async {
+  testWidgets('sukses QRIS menampilkan status pembayaran setelah lunas dari backend',
+      (tester) async {
     final store = OrderStore.instance;
-    store.setPaymentMethod('QRIS');
-    store.addItem(
-      CartItem(
-        menuName: 'Matcha Latte',
-        menuImage: 'assets/images/matcha_latte.png',
-        price: 20000,
-        sugarLevel: 'Normal (100%)',
-        extraShot: false,
-        temperature: 'Ice (Dingin)',
-        quantity: 1,
+    store.reset();
+
+    final order = Order.fromBackendJson(
+      MockBackendHelper.sampleOrderJson(
+        id: 'ord-qris-1',
+        orderNumber: 'WK-302',
+        paymentMethod: 'qris',
+        paymentStatus: 'paid',
+        paymentTxStatus: 'paid',
+        status: 'accepted',
+        total: 20000,
       ),
     );
-
-    final orderId = store.checkout()!;
-    expect(store.markOrderPaid(orderId), isTrue);
+    store.viewModel.repository.upsertOrder(order);
 
     await tester.pumpWidget(
-      MaterialApp(home: OrderSuccessScreen(orderId: orderId)),
+      const MaterialApp(home: OrderSuccessScreen(orderId: 'ord-qris-1')),
     );
 
     expect(find.text('Pembayaran Berhasil'), findsOneWidget);
-    expect(
-      find.text(
-        'Pembayaran simulasi sudah dikonfirmasi. Pesananmu siap disiapkan.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('QRIS (Simulasi)'), findsOneWidget);
+    expect(find.text('Rp20.000'), findsWidgets);
   });
 }

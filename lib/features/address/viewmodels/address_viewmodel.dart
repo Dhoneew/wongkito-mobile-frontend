@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../models/address.dart';
 import '../repositories/address_repository.dart';
 
@@ -8,40 +9,151 @@ class AddressViewModel extends ChangeNotifier {
 
   AddressViewModel(this.repository);
 
-  /// Satu instance bersama supaya alamat tidak hilang saat halaman dibuka ulang.
   static final AddressViewModel shared = AddressViewModel(AddressRepository());
 
   List<Address> _addresses = [];
+  bool _isLoading = false;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   List<Address> get addresses => _addresses;
+  bool get isLoading => _isLoading;
+  bool get isSubmitting => _isSubmitting;
+  String? get errorMessage => _errorMessage;
 
-  void loadAddresses() {
-    _addresses = repository.getAddresses();
+  Future<void> loadAddresses() async {
+    if (_isLoading) return;
+    _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
+
+    try {
+      _addresses = await repository.fetchAddresses();
+      _isLoading = false;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _addresses = repository.getAddresses();
+      _isLoading = false;
+      _errorMessage = e.message;
+      notifyListeners();
+    } catch (_) {
+      _addresses = repository.getAddresses();
+      _isLoading = false;
+      _errorMessage = 'Gagal memuat daftar alamat.';
+      notifyListeners();
+    }
   }
 
-  void addAddress(Address address) {
-    repository.addAddress(address);
-    loadAddresses();
+  Future<String?> addAddress(Address address) async {
+    if (_isSubmitting) return 'Sedang memproses...';
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await repository.createAddress(address);
+      _addresses = repository.getAddresses();
+      _isSubmitting = false;
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return e.message;
+    } catch (_) {
+      _isSubmitting = false;
+      const msg = 'Gagal menambah alamat.';
+      _errorMessage = msg;
+      notifyListeners();
+      return msg;
+    }
   }
 
-  void updateAddress(Address address) {
-    repository.updateAddress(address);
-    loadAddresses();
+  Future<String?> updateAddress(Address address) async {
+    if (_isSubmitting) return 'Sedang memproses...';
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await repository.updateAddressRemote(address);
+      _addresses = repository.getAddresses();
+      _isSubmitting = false;
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return e.message;
+    } catch (_) {
+      _isSubmitting = false;
+      const msg = 'Gagal memperbarui alamat.';
+      _errorMessage = msg;
+      notifyListeners();
+      return msg;
+    }
   }
 
-  void deleteAddress(String id) {
-    repository.deleteAddress(id);
-    loadAddresses();
+  Future<String?> deleteAddress(String id) async {
+    if (_isSubmitting) return 'Sedang memproses...';
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await repository.deleteAddressRemote(id);
+      _addresses = repository.getAddresses();
+      _isSubmitting = false;
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return e.message;
+    } catch (_) {
+      _isSubmitting = false;
+      const msg = 'Gagal menghapus alamat.';
+      _errorMessage = msg;
+      notifyListeners();
+      return msg;
+    }
   }
 
-  void setPrimaryAddress(String id) {
-    repository.setPrimaryAddress(id);
-    loadAddresses();
+  Future<String?> setPrimaryAddress(String id) async {
+    if (_isSubmitting) return 'Sedang memproses...';
+    _isSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await repository.setPrimaryAddressRemote(id);
+      _addresses = repository.getAddresses();
+      _isSubmitting = false;
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      _isSubmitting = false;
+      _errorMessage = e.message;
+      notifyListeners();
+      return e.message;
+    } catch (_) {
+      _isSubmitting = false;
+      const msg = 'Gagal mengatur alamat utama.';
+      _errorMessage = msg;
+      notifyListeners();
+      return msg;
+    }
   }
 
   void reset() {
     repository.reset();
-    loadAddresses();
+    _addresses = [];
+    _errorMessage = null;
+    _isLoading = false;
+    _isSubmitting = false;
+    notifyListeners();
   }
 }

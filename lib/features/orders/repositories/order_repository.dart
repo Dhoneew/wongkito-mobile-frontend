@@ -1,239 +1,98 @@
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/network/app_services.dart';
+import '../../../core/network/json_parser.dart';
 import '../models/cart_item.dart';
 import '../models/order.dart';
 
 class OrderRepository {
+  final ApiClient? _customClient;
   final List<CartItem> _cart = [];
   final List<Order> _orders = [];
-  int _orderCounter = 100;
 
   String _orderType = 'Dine-in';
   String _tableNumber = 'Meja 05';
-  String _paymentMethod = 'QRIS';
+  String _paymentMethod = 'QRIS Demo';
   String _kitchenNote = '';
 
-  // MOCK ORDER HISTORY — lengkap dengan detail agar tracking tidak sekadar dekorasi.
-  final List<Order> _sampleOrders = [
-    Order(
-      id: 'WK-001',
-      items: '2 Item',
-      price: 61000,
-      date: '28 September 2026',
-      status: 'Sedang Diproses',
-      orderType: 'Dine-in',
-      tableNumber: 'Meja 05',
-      paymentMethod: 'QRIS',
-      note: 'Es sedikit',
-      details: [
-        {
-          'menuName': 'Kopi Susu Wong Kito',
-          'menuImage': 'assets/images/kopi_susu.png',
-          'price': 18000,
-          'quantity': 2,
-          'sugarLevel': 'Normal (100%)',
-          'extraShot': false,
-          'temperature': 'Ice (Dingin)',
-          'subtotal': 36000,
-          'note': '',
-        },
-        {
-          'menuName': 'Ayam Geprek Sambal Matah',
-          'menuImage': 'assets/images/ayam_geprek.png',
-          'price': 25000,
-          'quantity': 1,
-          'sugarLevel': '-',
-          'extraShot': false,
-          'temperature': 'Hot (Panas)',
-          'subtotal': 25000,
-          'note': 'Sambal terpisah',
-        },
-      ],
-    ),
-    Order(
-      id: 'WK-002',
-      items: '1 Item',
-      price: 18000,
-      date: '25 September 2026',
-      status: 'Selesai',
-      orderType: 'Take Away',
-      tableNumber: '',
-      paymentMethod: 'Bayar Kasir (Cash / Tunai)',
-      note: '',
-      details: [
-        {
-          'menuName': 'Kopi Susu Wong Kito',
-          'menuImage': 'assets/images/kopi_susu.png',
-          'price': 18000,
-          'quantity': 1,
-          'sugarLevel': 'Normal (100%)',
-          'extraShot': false,
-          'temperature': 'Ice (Dingin)',
-          'subtotal': 18000,
-          'note': '',
-        },
-      ],
-    ),
-    Order(
-      id: 'WK-003',
-      items: '2 Item',
-      price: 30000,
-      date: '29 September 2026',
-      status: 'Selesai',
-      orderType: 'Dine-in',
-      tableNumber: 'Meja 03',
-      paymentMethod: 'QRIS',
-      note: '',
-      details: [
-        {
-          'menuName': 'Matcha Latte',
-          'menuImage': 'assets/images/matcha_latte.png',
-          'price': 20000,
-          'quantity': 1,
-          'sugarLevel': 'Half (50%)',
-          'extraShot': false,
-          'temperature': 'Ice (Dingin)',
-          'subtotal': 20000,
-          'note': '',
-        },
-        {
-          'menuName': 'Pisang Goreng Keju',
-          'menuImage': 'assets/images/ayam_geprek.png',
-          'price': 10000,
-          'quantity': 1,
-          'sugarLevel': '-',
-          'extraShot': false,
-          'temperature': 'Hot (Panas)',
-          'subtotal': 10000,
-          'note': '',
-        },
-      ],
-    ),
-    Order(
-      id: 'WK-004',
-      items: '1 Item',
-      price: 12000,
-      date: '28 September 2026',
-      status: 'Selesai',
-      orderType: 'Take Away',
-      tableNumber: '',
-      paymentMethod: 'E-Wallet Langsung',
-      note: 'Tanpa gula',
-      details: [
-        {
-          'menuName': 'Kopi Hitam Wong Kito',
-          'menuImage': 'assets/images/kopi_susu.png',
-          'price': 12000,
-          'quantity': 1,
-          'sugarLevel': 'Tanpa Gula (0%)',
-          'extraShot': false,
-          'temperature': 'Hot (Panas)',
-          'subtotal': 12000,
-          'note': '',
-        },
-      ],
-    ),
-    Order(
-      id: 'WK-011',
-      items: '2 Item',
-      price: 20000,
-      date: '28 September 2026',
-      status: 'Selesai',
-      orderType: 'Dine-in',
-      tableNumber: 'Meja 08',
-      paymentMethod: 'QRIS',
-      note: '',
-      details: [
-        {
-          'menuName': 'Pisang Goreng Keju',
-          'menuImage': 'assets/images/ayam_geprek.png',
-          'price': 15000,
-          'quantity': 1,
-          'sugarLevel': '-',
-          'extraShot': false,
-          'temperature': 'Hot (Panas)',
-          'subtotal': 15000,
-          'note': '',
-        },
-        {
-          'menuName': 'Es Jeruk',
-          'menuImage': 'assets/images/kopi_susu.png',
-          'price': 5000,
-          'quantity': 1,
-          'sugarLevel': 'Normal (100%)',
-          'extraShot': false,
-          'temperature': 'Ice (Dingin)',
-          'subtotal': 5000,
-          'note': '',
-        },
-      ],
-    ),
-  ];
+  OrderRepository({ApiClient? apiClient}) : _customClient = apiClient;
 
-  // GETTERS
+  ApiClient get _client => _customClient ?? AppServices.apiClient;
 
-  List<CartItem> get cart => _cart;
+  // CART GETTERS
 
-  List<Order> get orders => _orders;
-
-  Order? getOrderById(String id) {
-    for (final order in allOrders) {
-      if (order.id == id) return order;
-    }
-    return null;
-  }
-
-  List<Order> get allOrders {
-    final liveOrderIds = _orders.map((order) => order.id).toSet();
-
-    return [
-      ..._orders,
-      ..._sampleOrders.where((order) => !liveOrderIds.contains(order.id)),
-    ];
-  }
+  List<CartItem> get cart => List.unmodifiable(_cart);
+  List<Order> get orders => List.unmodifiable(_orders);
+  List<Order> get allOrders => List.unmodifiable(_orders);
 
   String get orderType => _orderType;
   String get tableNumber => _tableNumber;
   String get paymentMethod => _paymentMethod;
   String get kitchenNote => _kitchenNote;
 
-  int get cartTotal {
-    return _cart.fold(0, (total, item) => total + item.subtotal);
+  int get cartTotal => _cart.fold(0, (sum, item) => sum + item.subtotal);
+
+  int get cartQuantity => _cart.fold(0, (sum, item) => sum + item.quantity);
+
+  // ORDER SETTINGS (hanya dine_in / takeaway & qris / cash)
+
+  void setOrderType(String value) {
+    final normalized = value.toLowerCase();
+    if (normalized.contains('take')) {
+      _orderType = 'Take Away';
+    } else {
+      _orderType = 'Dine-in';
+    }
   }
 
-  int get cartQuantity {
-    return _cart.fold(0, (total, item) => total + item.quantity);
+  void setTableNumber(String value) {
+    _tableNumber = value;
   }
 
-  // ORDER FILTERS
-
-  List<Order> getOrdersByStatus(String status) {
-    return allOrders.where((order) => order.status == status).toList();
+  void setPaymentMethod(String value) {
+    final normalized = value.toLowerCase();
+    if (normalized.contains('kasir') || normalized.contains('cash')) {
+      _paymentMethod = 'Bayar di Kasir';
+    } else if (normalized.contains('demo')) {
+      _paymentMethod = 'QRIS Demo';
+    } else {
+      _paymentMethod = 'QRIS';
+    }
   }
 
-  int getOrderCountByStatus(String status) {
-    return getOrdersByStatus(status).length;
+  void setKitchenNote(String value) {
+    _kitchenNote = value;
   }
 
-  // SETTERS
+  String get backendOrderType =>
+      _orderType == 'Take Away' ? 'takeaway' : 'dine_in';
 
-  void setOrderType(String type) {
-    _orderType = type;
+  String get backendPaymentMethod {
+    if (_paymentMethod == 'Bayar di Kasir') return 'cash';
+    if (_paymentMethod == 'QRIS Demo') return 'qris_demo';
+    return 'qris';
   }
 
-  void setTableNumber(String table) {
-    _tableNumber = table;
-  }
-
-  void setPaymentMethod(String method) {
-    _paymentMethod = method;
-  }
-
-  void setKitchenNote(String note) {
-    _kitchenNote = note;
-  }
-
-  // CART OPERATIONS
+  // CART ACTIONS
 
   void addItem(CartItem item) {
+    if (item.quantity <= 0) return;
+
+    final existingIndex = _cart.indexWhere(
+      (existing) => existing.hasSameConfiguration(item),
+    );
+
+    if (existingIndex != -1) {
+      final existing = _cart[existingIndex];
+      final nextQty = existing.quantity + item.quantity;
+      if (existing.maxStock != null && nextQty > existing.maxStock!) {
+        existing.quantity = existing.maxStock!;
+      } else {
+        existing.quantity = nextQty;
+      }
+      return;
+    }
+
     _cart.add(item);
   }
 
@@ -242,157 +101,184 @@ class OrderRepository {
   }
 
   void updateQuantity(CartItem item, int quantity) {
-    if (!_cart.contains(item)) return;
-
     if (quantity <= 0) {
       _cart.remove(item);
-    } else {
-      item.quantity = quantity;
+      return;
     }
+    if (item.maxStock != null && quantity > item.maxStock!) {
+      item.quantity = item.maxStock!;
+      return;
+    }
+    item.quantity = quantity;
   }
 
   void updateItemNote(CartItem item, String note) {
-    if (!_cart.contains(item)) return;
-
     item.note = note;
   }
 
-  // ORDER OPERATIONS
+  void clearCart() {
+    _cart.clear();
+  }
 
-  String? checkout() {
-    if (_cart.isEmpty) return null;
+  // ORDER QUERIES
 
-    _orderCounter++;
+  Order? getOrderById(String id) {
+    for (final order in _orders) {
+      if (order.id == id || order.orderNumber == id) return order;
+    }
+    return null;
+  }
 
-    final orderId = 'WK-${_orderCounter.toString().padLeft(3, '0')}';
+  List<Order> getOrdersByStatus(String status) {
+    return _orders.where((order) => order.status == status).toList();
+  }
 
-    final newOrder = Order(
-      id: orderId,
-      items: '$cartQuantity Item',
-      price: cartTotal,
-      date: DateTime.now().toString().substring(0, 16),
-      status: 'Sedang Diproses',
-      orderType: _orderType,
-      tableNumber: _tableNumber,
-      paymentMethod: _paymentMethod,
-      note: _kitchenNote,
-      // QRIS baru dibuat di checkout dan menunggu konfirmasi simulasi.
-      // Metode lain dianggap lunas saat pesanan dibuat.
-      paymentStatus: _paymentMethod == 'QRIS' ? 'Menunggu Pembayaran' : 'Lunas',
-      details: _cart.map((item) {
-        return {
-          'menuName': item.menuName,
-          'menuImage': item.menuImage,
-          'price': item.price,
-          'quantity': item.quantity,
-          'sugarLevel': item.sugarLevel,
-          'extraShot': item.extraShot,
-          'temperature': item.temperature,
-          'subtotal': item.subtotal,
-          'note': item.note,
-        };
-      }).toList(),
+  int getOrderCountByStatus(String status) {
+    return _orders.where((order) => order.status == status).length;
+  }
+
+  void upsertOrder(Order order) {
+    final index = _orders.indexWhere((o) => o.id == order.id);
+    if (index == -1) {
+      _orders.insert(0, order);
+    } else {
+      _orders[index] = order;
+    }
+  }
+
+  // BACKEND API CALLS
+
+  /// POST /api/customer/orders
+  /// Mengirim `menuItemId` / `promoId` dan `quantity` saja; harga, pajak,
+  /// diskon, dan stok dihitung sepenuhnya oleh backend.
+  Future<Order> checkoutRemote({
+    String? addressId,
+    required String idempotencyKey,
+  }) async {
+    if (_cart.isEmpty) {
+      throw const ApiException(
+        type: ApiErrorType.http,
+        statusCode: 400,
+        message: 'Keranjang masih kosong.',
+      );
+    }
+
+    final itemsPayload = <Map<String, dynamic>>[];
+    final promosPayload = <Map<String, dynamic>>[];
+
+    for (final ci in _cart) {
+      if (ci.isPromo) {
+        promosPayload.add({
+          'promoId': ci.promoId,
+          'quantity': ci.quantity,
+          'notes': ci.buildBackendNotes(),
+        });
+      } else {
+        final menuId = ci.menuItemId?.trim() ?? '';
+        if (menuId.isEmpty) {
+          throw const ApiException(
+            type: ApiErrorType.http,
+            statusCode: 400,
+            message:
+                'Item keranjang tidak memiliki ID menu valid. Silakan pilih menu ulang dari katalog.',
+          );
+        }
+        itemsPayload.add({
+          'menuItemId': menuId,
+          'quantity': ci.quantity,
+          'notes': ci.buildBackendNotes(),
+        });
+      }
+    }
+
+    final body = <String, dynamic>{
+      'orderType': backendOrderType,
+      'paymentMethod': backendPaymentMethod,
+      if (backendOrderType == 'dine_in' && _tableNumber.trim().isNotEmpty)
+        'tableNumber': _tableNumber.trim(),
+      if (addressId != null && addressId.trim().isNotEmpty)
+        'addressId': addressId.trim(),
+      'notes': _kitchenNote.trim(),
+      'items': itemsPayload,
+      'promos': promosPayload,
+    };
+
+    final raw = await _client.post(
+      '/api/customer/orders',
+      body: body,
+      authenticated: true,
+      headers: {'Idempotency-Key': idempotencyKey},
+      // Checkout QRIS memanggil Midtrans Sandbox Core API di Phase 2
+      // (charge 15s + rekonsiliasi 15s), sehingga perlu timeout 35 detik.
+      timeout: const Duration(seconds: 35),
     );
+    final map = JsonParser.asMap(raw);
+    final order = Order.fromBackendJson(JsonParser.asMap(map['order']));
 
-    _orders.insert(0, newOrder);
-
+    upsertOrder(order);
     _cart.clear();
     _kitchenNote = '';
-    // Setelah checkout, kembalikan preferensi ke default untuk pesanan berikutnya.
+    return order;
+  }
+
+  /// GET /api/customer/orders
+  Future<List<Order>> fetchOrders() async {
+    final map = await _client.getMap(
+      '/api/customer/orders',
+      authenticated: true,
+    );
+    final rawList = JsonParser.asList(map['orders']);
+    final parsed = rawList
+        .map((e) => Order.fromBackendJson(JsonParser.asMap(e)))
+        .toList();
+    _orders
+      ..clear()
+      ..addAll(parsed);
+    return List.unmodifiable(_orders);
+  }
+
+  /// GET /api/customer/orders/:id
+  Future<Order> fetchOrderDetail(String orderId) async {
+    final map = await _client.getMap(
+      '/api/customer/orders/$orderId',
+      authenticated: true,
+    );
+    final order = Order.fromBackendJson(JsonParser.asMap(map['order']));
+    upsertOrder(order);
+    return order;
+  }
+
+  /// POST /api/customer/orders/:id/cancel
+  Future<Order> cancelOrderRemote(String orderId) async {
+    final raw = await _client.post(
+      '/api/customer/orders/$orderId/cancel',
+      authenticated: true,
+    );
+    final map = JsonParser.asMap(raw);
+    final order = Order.fromBackendJson(JsonParser.asMap(map['order']));
+    upsertOrder(order);
+    return order;
+  }
+
+  /// POST /api/customer/orders/:id/simulate-qris-demo-payment
+  /// Hanya memvalidasi dan mengubah status lunas di sisi backend (PostgreSQL).
+  Future<Order> simulateQrisDemoPaymentRemote(String orderId) async {
+    final raw = await _client.post(
+      '/api/customer/orders/$orderId/simulate-qris-demo-payment',
+      authenticated: true,
+    );
+    final map = JsonParser.asMap(raw);
+    final order = Order.fromBackendJson(JsonParser.asMap(map['order']));
+    upsertOrder(order);
+    return order;
+  }
+
+  void reset() {
+    _cart.clear();
+    _orders.clear();
     _orderType = 'Dine-in';
     _tableNumber = 'Meja 05';
-    _paymentMethod = 'QRIS';
-
-    return orderId;
-  }
-
-  Order _withStatus(Order order, String newStatus) {
-    return Order(
-      id: order.id,
-      items: order.items,
-      price: order.price,
-      date: order.date,
-      status: newStatus,
-      orderType: order.orderType,
-      tableNumber: order.tableNumber,
-      paymentMethod: order.paymentMethod,
-      note: order.note,
-      paymentStatus: order.paymentStatus,
-      details: order.details,
-    );
-  }
-
-  /// Menandai simulasi pembayaran QRIS sebagai lunas tanpa membuat pesanan baru.
-  bool markOrderPaid(String orderId) {
-    final index = _orders.indexWhere((order) => order.id == orderId);
-    if (index == -1) return false;
-
-    _orders[index] = Order(
-      id: _orders[index].id,
-      items: _orders[index].items,
-      price: _orders[index].price,
-      date: _orders[index].date,
-      status: _orders[index].status,
-      orderType: _orders[index].orderType,
-      tableNumber: _orders[index].tableNumber,
-      paymentMethod: _orders[index].paymentMethod,
-      note: _orders[index].note,
-      paymentStatus: 'Lunas',
-      details: _orders[index].details,
-    );
-    return true;
-  }
-
-  void updateOrderStatus(String orderId, String newStatus) {
-    final liveIndex = _orders.indexWhere((order) => order.id == orderId);
-    if (liveIndex != -1) {
-      _orders[liveIndex] = _withStatus(_orders[liveIndex], newStatus);
-      return;
-    }
-
-    final sampleIndex = _sampleOrders.indexWhere(
-      (order) => order.id == orderId,
-    );
-    if (sampleIndex != -1) {
-      _sampleOrders[sampleIndex] = _withStatus(
-        _sampleOrders[sampleIndex],
-        newStatus,
-      );
-    }
-  }
-
-  /// Membatalkan pesanan yang belum selesai dan mengembalikan item ke keranjang.
-  /// Dipakai saat pengguna membatalkan simulasi pembayaran QRIS.
-  bool cancelOrder(String orderId) {
-    final index = _orders.indexWhere((order) => order.id == orderId);
-    if (index == -1) return false;
-
-    final order = _orders[index];
-    if (order.status == 'Selesai') return false;
-
-    for (final detail in order.details) {
-      _cart.add(
-        CartItem(
-          menuName: (detail['menuName'] ?? '').toString(),
-          menuImage: (detail['menuImage'] ?? '').toString(),
-          price: (detail['price'] as num?)?.toInt() ?? 0,
-          sugarLevel: (detail['sugarLevel'] ?? 'Normal (100%)').toString(),
-          extraShot: detail['extraShot'] as bool? ?? false,
-          temperature: (detail['temperature'] ?? 'Ice (Dingin)').toString(),
-          quantity: (detail['quantity'] as num?)?.toInt() ?? 1,
-          note: (detail['note'] ?? '').toString(),
-        ),
-      );
-    }
-
-    if (_kitchenNote.isEmpty && order.note.isNotEmpty) {
-      _kitchenNote = order.note;
-    }
-    _orderType = order.orderType;
-    _tableNumber = order.tableNumber;
-    _paymentMethod = order.paymentMethod;
-
-    _orders.removeAt(index);
-    return true;
+    _paymentMethod = 'QRIS Demo';
+    _kitchenNote = '';
   }
 }

@@ -1,26 +1,106 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../data/order_store.dart';
-import '../models/order.dart';
 import '../../../theme/wkm_style.dart';
+import '../models/order.dart';
+import '../viewmodels/order_viewmodel.dart';
 import 'tracking_screen.dart';
 
-/// Detail pesanan yang dipakai dari tab Riwayat.
-/// Menampilkan seluruh informasi yang tersimpan di model [Order] tanpa
-/// mengubah data atau menambah backend baru.
-class OrderDetailScreen extends StatelessWidget {
+/// Detail pesanan yang selalu menyinkronkan status terbaru dari backend
+/// (`GET /api/customer/orders/:id`), menampilkan timeline proses pesanan,
+/// waktu pembaruan terakhir, dan Smart Order ETA.
+class OrderDetailScreen extends StatefulWidget {
   final String orderId;
+  final OrderViewModel? viewModel;
+  final bool enableAutoPolling;
 
-  const OrderDetailScreen({super.key, required this.orderId});
+  const OrderDetailScreen({
+    super.key,
+    required this.orderId,
+    this.viewModel,
+    this.enableAutoPolling = true,
+  });
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen>
+    with WidgetsBindingObserver {
+  late final OrderViewModel viewModel;
+  Timer? _pollTimer;
+  bool _inForeground = true;
+  bool _isRefreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    viewModel = widget.viewModel ?? OrderStore.instance.viewModel;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _refreshOrder();
+      _syncPolling();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inForeground = state == AppLifecycleState.resumed;
+    if (_inForeground) {
+      _refreshOrder();
+    }
+    _syncPolling();
+  }
+
+  Future<void> _refreshOrder() async {
+    if (!mounted || _isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    await viewModel.loadOrderDetail(widget.orderId);
+    if (!mounted) return;
+    setState(() => _isRefreshing = false);
+    _syncPolling();
+  }
+
+  void _syncPolling() {
+    final current = viewModel.getOrderById(widget.orderId);
+    final isTerminal = current?.isTerminal ?? false;
+    final shouldPoll =
+        widget.enableAutoPolling && _inForeground && !isTerminal;
+
+    if (!shouldPoll) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+
+    _pollTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_inForeground) return;
+      final latest = viewModel.getOrderById(widget.orderId);
+      if (latest?.isTerminal == true) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+        return;
+      }
+      viewModel.loadOrderDetail(widget.orderId);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final viewModel = OrderStore.instance.viewModel;
-
     return AnimatedBuilder(
       animation: viewModel,
       builder: (context, _) {
-        final currentOrder = viewModel.getOrderById(orderId);
+        final currentOrder = viewModel.getOrderById(widget.orderId);
 
         return Scaffold(
           backgroundColor: WkmColors.background,
@@ -30,39 +110,58 @@ class OrderDetailScreen extends StatelessWidget {
             elevation: 0.5,
             leading: wkmBackButton(() => Navigator.pop(context)),
             titleSpacing: 0,
-            title: wkmAppBarTitle('Detail Pesanan', subtitle: '#$orderId'),
+            title: wkmAppBarTitle(
+              'Detail Pesanan',
+              subtitle: currentOrder?.orderNumber ?? '#${widget.orderId}',
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Perbarui Status',
+                onPressed: _isRefreshing ? null : _refreshOrder,
+                icon: const Icon(Icons.refresh, color: WkmColors.orange),
+              ),
+            ],
           ),
           body: currentOrder == null
               ? _buildNotFound(context)
               : SafeArea(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    children: [
-                      _buildInfoCard(currentOrder),
-                      const SizedBox(height: 14),
-                      _buildItemsCard(currentOrder),
-                      const SizedBox(height: 14),
-                      _buildTotalCard(currentOrder),
-                      const SizedBox(height: 18),
-                      if (currentOrder.status != 'Selesai') ...[
-                        wkmOutlineButton(
-                          label: 'Lacak Pesanan',
-                          height: 46,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => TrackingScreen(orderId: orderId),
+                  child: RefreshIndicator(
+                    color: WkmColors.orange,
+                    onRefresh: _refreshOrder,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                      children: [
+                        _buildInfoCard(currentOrder),
+                        const SizedBox(height: 14),
+                        _buildTimelineCard(currentOrder),
+                        const SizedBox(height: 14),
+                        _buildItemsCard(currentOrder),
+                        const SizedBox(height: 14),
+                        _buildTotalCard(currentOrder),
+                        const SizedBox(height: 18),
+                        if (!currentOrder.isTerminal) ...[
+                          wkmOutlineButton(
+                            label: 'Lacak Pesanan',
+                            height: 46,
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => TrackingScreen(
+                                  orderId: widget.orderId,
+                                  orderViewModel: viewModel,
+                                ),
+                              ),
                             ),
                           ),
+                          const SizedBox(height: 10),
+                        ],
+                        wkmPrimaryButton(
+                          label: 'Kembali ke Daftar Pesanan',
+                          height: 48,
+                          onPressed: () => Navigator.pop(context),
                         ),
-                        const SizedBox(height: 10),
                       ],
-                      wkmPrimaryButton(
-                        label: 'Kembali ke Daftar Pesanan',
-                        height: 48,
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
         );
@@ -98,11 +197,10 @@ class OrderDetailScreen extends StatelessWidget {
                 color: WkmColors.muted,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             wkmPrimaryButton(
-              label: 'Kembali',
-              height: 46,
-              onPressed: () => Navigator.pop(context),
+              label: 'Muat Ulang',
+              onPressed: _refreshOrder,
             ),
           ],
         ),
@@ -111,72 +209,175 @@ class OrderDetailScreen extends StatelessWidget {
   }
 
   Widget _buildInfoCard(Order order) {
-    final typeInfo =
-        order.orderType == 'Dine-in' && order.tableNumber.isNotEmpty
+    final typeSummary = order.tableNumber.isNotEmpty
         ? '${order.orderType} · ${order.tableNumber}'
         : order.orderType;
 
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: wkmCardDecoration(),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WkmColors.border),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Icon(
+                wkmStatusIcon(order.status),
+                size: 18,
+                color: order.isCancelled
+                    ? WkmColors.danger
+                    : order.isCompleted
+                    ? WkmColors.success
+                    : WkmColors.orange,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '#${order.id}',
+                  order.status,
                   style: const TextStyle(
                     fontFamily: 'Poppins',
-                    fontSize: 17,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: WkmColors.dark,
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: wkmStatusColor(order.status).withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      wkmStatusIcon(order.status),
-                      size: 13,
-                      color: wkmStatusColor(order.status),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      order.status,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: wkmStatusColor(order.status),
-                      ),
-                    ),
-                  ],
+              Text(
+                order.orderNumber,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: WkmColors.muted,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _row('Tanggal', wkmFormatOrderDate(order.date)),
-          _row('Jumlah Item', order.items),
-          _row('Jenis Pesanan', typeInfo),
-          if (order.orderType == 'Dine-in')
-            _row(
-              'Nomor Meja',
-              order.tableNumber.isEmpty ? '-' : order.tableNumber,
+          const SizedBox(height: 10),
+          Text(
+            typeSummary,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12.5,
+              color: WkmColors.dark,
             ),
-          _row('Metode Pembayaran', order.paymentMethod),
-          if (order.paymentStatus.isNotEmpty)
-            _row('Status Pembayaran', order.paymentStatus),
-          if (order.note.isNotEmpty) _row('Catatan', order.note),
+          ),
+          const Divider(height: 20, color: WkmColors.border),
+          if (order.tableNumber.isNotEmpty)
+            _infoRow('Nomor Meja', order.tableNumber),
+          _infoRow('Metode Pembayaran', order.paymentMethod),
+          _infoRow('Status Pembayaran', order.paymentStatus),
+          _infoRow('Waktu Pesan', order.date),
+          _infoRow('Terakhir Diperbarui', order.updatedAt),
+          if (order.etaLabel != null && order.etaLabel!.isNotEmpty)
+            _infoRow(
+              'Estimasi Selesai',
+              order.etaQueuePosition != null && order.etaQueuePosition! > 0
+                  ? '${order.etaLabel} (Antrean #${order.etaQueuePosition})'
+                  : order.etaLabel!,
+            ),
+          if (order.note.isNotEmpty) _infoRow('Catatan', order.note),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimelineCard(Order order) {
+    if (order.isCancelled) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: WkmColors.danger),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.cancel_outlined, color: WkmColors.danger, size: 22),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Pesanan ini telah dibatalkan.',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: WkmColors.danger,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    const steps = <(String, String)>[
+      ('accepted', 'Pesanan diterima'),
+      ('processing', 'Sedang disiapkan'),
+      ('ready', 'Siap diambil'),
+      ('completed', 'Pesanan selesai'),
+    ];
+    final flowOrder = ['pending', 'accepted', 'processing', 'ready', 'completed'];
+    final currentRank = flowOrder.indexOf(order.backendStatus);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WkmColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Timeline Pesanan',
+            style: TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 13.5,
+              fontWeight: FontWeight.bold,
+              color: WkmColors.dark,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < steps.length; i++) ...[
+            Builder(
+              builder: (_) {
+                final stepRank = flowOrder.indexOf(steps[i].$1);
+                final reached = currentRank >= stepRank && currentRank != -1;
+                final isCurrent = currentRank == stepRank;
+                return Row(
+                  children: [
+                    Icon(
+                      reached
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: 18,
+                      color: reached ? WkmColors.orange : WkmColors.disabled,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        steps[i].$2,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          fontWeight:
+                              isCurrent ? FontWeight.bold : FontWeight.normal,
+                          color: reached ? WkmColors.dark : WkmColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (i < steps.length - 1) const SizedBox(height: 8),
+          ],
         ],
       ),
     );
@@ -184,112 +385,79 @@ class OrderDetailScreen extends StatelessWidget {
 
   Widget _buildItemsCard(Order order) {
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: wkmCardDecoration(),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WkmColors.border),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Item Pesanan',
+            'Daftar Menu',
             style: TextStyle(
               fontFamily: 'Poppins',
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: FontWeight.bold,
               color: WkmColors.dark,
             ),
           ),
-          const SizedBox(height: 12),
-          if (order.details.isEmpty)
-            const Text(
-              'Detail item tidak tersedia.',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12,
-                color: WkmColors.muted,
+          const SizedBox(height: 10),
+          ...order.details.map((detail) {
+            final qty = (detail['quantity'] as num?)?.toInt() ?? 1;
+            final name = (detail['menuName'] ?? 'Menu').toString();
+            final subtotal = (detail['subtotal'] as num?)?.toInt() ?? 0;
+            final note = (detail['note'] ?? '').toString();
+            final extraShot = detail['extraShot'] == true;
+            final extras = <String>[
+              if (extraShot) 'Extra Shot',
+              if (note.isNotEmpty) note,
+            ];
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${qty}x $name',
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: WkmColors.dark,
+                          ),
+                        ),
+                        if (extras.isNotEmpty)
+                          Text(
+                            extras.join(' · '),
+                            style: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 11.5,
+                              color: WkmColors.muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    wkmRupiah(subtotal),
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: WkmColors.dark,
+                    ),
+                  ),
+                ],
               ),
-            )
-          else
-            ...order.details.map(_buildItem),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildItem(Map<String, dynamic> item) {
-    final qty = (item['quantity'] as num?)?.toInt() ?? 1;
-    final name = (item['menuName'] ?? '').toString();
-    final price = (item['price'] as num?)?.toInt() ?? 0;
-    final subtotal = (item['subtotal'] as num?)?.toInt() ?? price * qty;
-    final options = <String>[
-      (item['temperature'] ?? '').toString(),
-      (item['sugarLevel'] ?? '').toString(),
-      if (item['extraShot'] == true) 'Extra Shot',
-    ].where((value) => value.isNotEmpty).join(', ');
-    final note = (item['note'] ?? '').toString();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${qty}x $name',
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: WkmColors.dark,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${wkmRupiah(price)} / item',
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 11,
-                    color: WkmColors.muted,
-                  ),
-                ),
-                if (options.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    options,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 11,
-                      color: WkmColors.muted,
-                    ),
-                  ),
-                ],
-                if (note.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    'Catatan: $note',
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 11,
-                      fontStyle: FontStyle.italic,
-                      color: WkmColors.muted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            wkmRupiah(subtotal),
-            style: const TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: WkmColors.dark,
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );
@@ -297,11 +465,11 @@ class OrderDetailScreen extends StatelessWidget {
 
   Widget _buildTotalCard(Order order) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: WkmColors.softOrange,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: WkmColors.orange.withValues(alpha: 0.25)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WkmColors.border),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -309,9 +477,9 @@ class OrderDetailScreen extends StatelessWidget {
           const Text(
             'Total Pesanan',
             style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+              fontFamily: 'Poppins',
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
               color: WkmColors.dark,
             ),
           ),
@@ -319,7 +487,7 @@ class OrderDetailScreen extends StatelessWidget {
             wkmRupiah(order.price),
             style: const TextStyle(
               fontFamily: 'Poppins',
-              fontSize: 16,
+              fontSize: 15,
               fontWeight: FontWeight.bold,
               color: WkmColors.orange,
             ),
@@ -329,14 +497,14 @@ class OrderDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _row(String label, String value) {
+  Widget _infoRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 112,
+            width: 130,
             child: Text(
               label,
               style: const TextStyle(
@@ -349,7 +517,7 @@ class OrderDetailScreen extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              textAlign: TextAlign.end,
+              textAlign: TextAlign.right,
               style: const TextStyle(
                 fontFamily: 'Inter',
                 fontSize: 12,

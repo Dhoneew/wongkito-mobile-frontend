@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_user/data/order_store.dart';
-import 'package:mobile_user/features/orders/models/cart_item.dart';
+import 'package:mobile_user/features/orders/models/order.dart';
 import 'package:mobile_user/features/orders/views/order_detail_screen.dart';
 import 'package:mobile_user/theme/wkm_style.dart';
 
@@ -10,36 +10,53 @@ void main() {
     'detail pesanan menampilkan item, meja, metode, catatan, dan total',
     (tester) async {
       final store = OrderStore.instance;
-      store.setOrderType('Dine-in (Makan di Tempat)');
-      store.setTableNumber('Meja 07');
-      store.setPaymentMethod('E-Wallet Langsung');
-      store.setKitchenNote('Tanpa sambal');
-      store.addItem(
-        CartItem(
-          menuName: 'Kopi Susu',
-          menuImage: 'assets/images/kopi_susu.png',
-          price: 18000,
-          sugarLevel: 'Half (50%)',
-          extraShot: true,
-          temperature: 'Ice (Dingin)',
-          quantity: 2,
-          note: 'Es sedikit',
+      store.reset();
+
+      const order = Order(
+        id: 'ord-detail-1',
+        orderNumber: 'WK-201',
+        items: '2 Item',
+        price: 46000,
+        date: '28 September 2026 10:15',
+        status: 'Sedang Diproses',
+        backendStatus: 'processing',
+        orderType: 'Dine-in',
+        tableNumber: 'Meja 07',
+        paymentMethod: 'QRIS',
+        note: 'Tanpa sambal',
+        paymentStatus: 'Lunas',
+        backendPaymentStatus: 'paid',
+        details: [
+          {
+            'menuName': 'Kopi Susu',
+            'menuImage': 'assets/images/kopi_susu.png',
+            'price': 18000,
+            'quantity': 2,
+            'sugarLevel': 'Half (50%)',
+            'extraShot': true,
+            'temperature': 'Ice (Dingin)',
+            'subtotal': 46000,
+            'note': 'Es sedikit',
+          },
+        ],
+      );
+      store.viewModel.repository.upsertOrder(order);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: OrderDetailScreen(
+            orderId: 'ord-detail-1',
+            enableAutoPolling: false,
+          ),
         ),
       );
 
-      final orderId = store.checkout()!;
-
-      await tester.pumpWidget(
-        MaterialApp(home: OrderDetailScreen(orderId: orderId)),
-      );
-
       expect(find.text('Detail Pesanan'), findsOneWidget);
-      expect(find.text('#$orderId'), findsWidgets);
       expect(find.text('Dine-in · Meja 07'), findsOneWidget);
       expect(find.text('Nomor Meja'), findsOneWidget);
       expect(find.text('Meja 07'), findsWidgets);
       expect(find.text('Metode Pembayaran'), findsOneWidget);
-      expect(find.text('E-Wallet Langsung'), findsOneWidget);
+      expect(find.text('QRIS'), findsOneWidget);
       expect(find.text('Status Pembayaran'), findsOneWidget);
       expect(find.text('Lunas'), findsOneWidget);
       expect(find.byIcon(wkmStatusIcon('Sedang Diproses')), findsOneWidget);

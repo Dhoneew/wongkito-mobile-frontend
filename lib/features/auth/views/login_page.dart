@@ -1,15 +1,16 @@
-import '../repositories/auth_repository.dart';
-import '../viewmodels/auth_viewmodel.dart';
-
 import 'package:flutter/material.dart';
 
-import '../../../theme/wkm_style.dart';
 import '../../../main.dart';
+import '../../../theme/wkm_style.dart';
+import '../repositories/auth_repository.dart';
+import '../viewmodels/auth_viewmodel.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final AuthRepository? repository;
+
+  const LoginPage({super.key, this.repository});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -23,7 +24,7 @@ class _LoginPageState extends State<LoginPage> {
   static const Color _border = WkmColors.border;
 
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
 
   late final AuthViewModel viewModel;
@@ -33,8 +34,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-
-    viewModel = AuthViewModel(AuthRepository());
+    viewModel = AuthViewModel(widget.repository ?? AuthRepository());
     viewModel.addListener(_onAuthChanged);
   }
 
@@ -48,29 +48,25 @@ class _LoginPageState extends State<LoginPage> {
   void dispose() {
     viewModel.removeListener(_onAuthChanged);
     viewModel.dispose();
-    _emailController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  // LOGIN MELALUI VIEWMODEL
-
   Future<void> _login() async {
+    if (viewModel.isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     FocusScope.of(context).unfocus();
 
     final success = await viewModel.login(
-      email: _emailController.text,
+      identifier: _identifierController.text,
       password: _passwordController.text,
     );
 
     if (!mounted) return;
 
     if (!success) {
-      // Email sengaja dipertahankan agar user tidak mengetik ulang.
-      // Password disembunyikan kembali setelah error walaupun sebelumnya
-      // user menekan ikon mata.
       setState(() => _obscurePassword = true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -87,10 +83,6 @@ class _LoginPageState extends State<LoginPage> {
         backgroundColor: WkmColors.success,
       ),
     );
-
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    if (!mounted) return;
 
     Navigator.pushReplacement(
       context,
@@ -203,22 +195,23 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
 
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
 
-                  // EMAIL
-                  _label('Email'),
+                  // EMAIL ATAU USERNAME
+                  _label('Email atau Username'),
 
                   TextFormField(
-                    controller: _emailController,
+                    controller: _identifierController,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
+                    autofillHints: const [AutofillHints.username],
                     style: const TextStyle(fontFamily: 'Inter', fontSize: 13),
                     decoration: _inputDecoration(
-                      hint: 'nama@email.com',
+                      hint: 'nama@email.com atau username',
                       icon: Icons.mail_outline,
                     ),
-                    validator: (value) => viewModel.validateEmail(value ?? ''),
+                    validator: (value) =>
+                        viewModel.validateLoginIdentifier(value ?? ''),
                   ),
 
                   const SizedBox(height: 16),
@@ -252,20 +245,24 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     validator: (value) =>
-                        viewModel.validatePassword(value ?? ''),
+                        viewModel.validateLoginPassword(value ?? ''),
                   ),
 
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const ForgotPasswordPage(),
-                          ),
-                        );
-                      },
+                      onPressed: viewModel.isLoading
+                          ? null
+                          : () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => ForgotPasswordPage(
+                                    repository: widget.repository,
+                                  ),
+                                ),
+                              );
+                            },
                       child: const Text(
                         'Lupa kata sandi?',
                         style: TextStyle(
@@ -288,71 +285,6 @@ class _LoginPageState extends State<LoginPage> {
                     height: 48,
                   ),
 
-                  const SizedBox(height: 20),
-
-                  // PEMBATAS
-                  const Row(
-                    children: [
-                      Expanded(child: Divider(color: _border)),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          'atau',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12,
-                            color: _grey,
-                          ),
-                        ),
-                      ),
-                      Expanded(child: Divider(color: _border)),
-                    ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // GOOGLE: SIMULASI
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Login Google masih simulasi. Untuk demo, '
-                              'gunakan email dan kata sandi apa pun yang valid.',
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Text(
-                        'G',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                          color: Color(0xFFDB4437),
-                        ),
-                      ),
-                      label: const Text(
-                        'Masuk dengan Google',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: _text,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: _border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                      ),
-                    ),
-                  ),
-
                   const SizedBox(height: 24),
 
                   // DAFTAR
@@ -368,14 +300,18 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const RegisterPage(),
-                            ),
-                          );
-                        },
+                        onPressed: viewModel.isLoading
+                            ? null
+                            : () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => RegisterPage(
+                                      repository: widget.repository,
+                                    ),
+                                  ),
+                                );
+                              },
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,

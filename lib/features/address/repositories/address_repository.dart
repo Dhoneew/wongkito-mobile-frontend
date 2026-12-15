@@ -1,49 +1,106 @@
+import '../../../core/network/api_client.dart';
+import '../../../core/network/app_services.dart';
+import '../../../core/network/json_parser.dart';
 import '../models/address.dart';
 
 class AddressRepository {
-  static List<Address> _defaultAddresses() => [
-    const Address(
-      id: '1',
-      recipientName: 'Valentino',
-      phoneNumber: '081234567890',
-      fullAddress: 'Malang, Jawa Timur',
-      label: 'Rumah',
-      isPrimary: true,
-    ),
-  ];
+  final ApiClient? _customClient;
+  final List<Address> _addresses = [];
 
-  List<Address> _addresses = _defaultAddresses();
+  AddressRepository({ApiClient? apiClient}) : _customClient = apiClient;
 
-  List<Address> getAddresses() {
+  ApiClient get _client => _customClient ?? AppServices.apiClient;
+
+  List<Address> getAddresses() => List.unmodifiable(_addresses);
+
+  /// GET /api/customer/addresses
+  Future<List<Address>> fetchAddresses() async {
+    final map = await _client.getMap(
+      '/api/customer/addresses',
+      authenticated: true,
+    );
+    final rawList = JsonParser.asList(map['addresses']);
+    final parsed = rawList
+        .map((e) => Address.fromJson(JsonParser.asMap(e)))
+        .toList();
+    _addresses
+      ..clear()
+      ..addAll(parsed);
     return List.unmodifiable(_addresses);
   }
 
-  void addAddress(Address address) {
-    _addresses.add(address);
-  }
-
-  void updateAddress(Address updatedAddress) {
-    final index = _addresses.indexWhere(
-      (address) => address.id == updatedAddress.id,
+  /// POST /api/customer/addresses
+  Future<Address> createAddress(Address address) async {
+    final raw = await _client.post(
+      '/api/customer/addresses',
+      body: address.toRequestJson(),
+      authenticated: true,
     );
+    final created = Address.fromJson(
+      JsonParser.asMap(JsonParser.asMap(raw)['address']),
+    );
+    if (created.isPrimary) {
+      _clearPrimaryFlags();
+    }
+    _addresses.insert(0, created);
+    return created;
+  }
 
+  /// PUT /api/customer/addresses/:id
+  Future<Address> updateAddressRemote(Address address) async {
+    final raw = await _client.put(
+      '/api/customer/addresses/${address.id}',
+      body: address.toRequestJson(),
+      authenticated: true,
+    );
+    final updated = Address.fromJson(
+      JsonParser.asMap(JsonParser.asMap(raw)['address']),
+    );
+    if (updated.isPrimary) {
+      _clearPrimaryFlags();
+    }
+    final index = _addresses.indexWhere((a) => a.id == updated.id);
+    if (index == -1) {
+      _addresses.insert(0, updated);
+    } else {
+      _addresses[index] = updated;
+    }
+    return updated;
+  }
+
+  /// DELETE /api/customer/addresses/:id
+  Future<void> deleteAddressRemote(String id) async {
+    await _client.delete(
+      '/api/customer/addresses/$id',
+      authenticated: true,
+    );
+    _addresses.removeWhere((a) => a.id == id);
+  }
+
+  /// PATCH /api/customer/addresses/:id/primary
+  Future<Address> setPrimaryAddressRemote(String id) async {
+    final raw = await _client.patch(
+      '/api/customer/addresses/$id/primary',
+      authenticated: true,
+    );
+    final updated = Address.fromJson(
+      JsonParser.asMap(JsonParser.asMap(raw)['address']),
+    );
+    _clearPrimaryFlags();
+    final index = _addresses.indexWhere((a) => a.id == updated.id);
     if (index != -1) {
-      _addresses[index] = updatedAddress;
+      _addresses[index] = updated;
+    }
+    return updated;
+  }
+
+  void _clearPrimaryFlags() {
+    for (var i = 0; i < _addresses.length; i++) {
+      _addresses[i] = _addresses[i].copyWith(isPrimary: false);
     }
   }
 
-  void deleteAddress(String id) {
-    _addresses.removeWhere((address) => address.id == id);
-  }
-
-  void setPrimaryAddress(String id) {
-    for (int i = 0; i < _addresses.length; i++) {
-      _addresses[i] = _addresses[i].copyWith(isPrimary: _addresses[i].id == id);
-    }
-  }
-
-  /// Kembalikan alamat demo ke kondisi awal saat user logout.
   void reset() {
-    _addresses = _defaultAddresses();
+    _addresses.clear();
   }
 }

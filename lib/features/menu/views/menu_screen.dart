@@ -9,15 +9,18 @@ import '../viewmodels/menu_viewmodel.dart';
 import '../../../theme/wkm_style.dart';
 import '../../orders/views/cart_screen.dart';
 import '../../../widgets/cart_icon.dart';
+import '../../../widgets/wkm_network_image.dart';
 import '../../../widgets/wkm_skeleton.dart';
+import '../../search/views/search_screen.dart';
 import 'menu_detail_screen.dart';
 
 class MenuScreen extends StatefulWidget {
   /// Saat dipakai sebagai tab utama, tombol back disembunyikan agar tidak
   /// mengarah ke Dashboard secara tidak terduga.
   final bool showBackButton;
+  final MenuRepository? repository;
 
-  const MenuScreen({super.key, this.showBackButton = true});
+  const MenuScreen({super.key, this.showBackButton = true, this.repository});
 
   @override
   State<MenuScreen> createState() => _MenuScreenState();
@@ -33,8 +36,13 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void initState() {
     super.initState();
-    viewModel = MenuViewModel(MenuRepository());
+    viewModel = MenuViewModel(widget.repository ?? MenuRepository.shared);
     viewModel.addListener(_onViewModelChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && viewModel.menus.isEmpty) {
+        viewModel.loadMenus();
+      }
+    });
   }
 
   void _onViewModelChanged() {
@@ -112,7 +120,7 @@ class _MenuScreenState extends State<MenuScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Katalog Menu Demo',
+                            'Katalog Menu Warkop',
                             style: TextStyle(
                               fontFamily: 'Poppins',
                               fontWeight: FontWeight.bold,
@@ -208,38 +216,100 @@ class _MenuScreenState extends State<MenuScreen> {
   Widget _buildHeader() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
+      child: Column(
         children: [
-          if (widget.showBackButton) ...[
-            wkmBackButton(() => Navigator.of(context).maybePop()),
-            const SizedBox(width: 4),
-          ],
-          const Expanded(
-            child: Text(
-              'Menu Warkop',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-                color: textColor,
+          Row(
+            children: [
+              if (widget.showBackButton) ...[
+                wkmBackButton(() => Navigator.of(context).maybePop()),
+                const SizedBox(width: 4),
+              ],
+              const Expanded(
+                child: Text(
+                  'Menu Warkop',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Info Menu',
+                onPressed: _showMenuInfo,
+                icon: const Icon(Icons.info_outline, size: 22, color: textColor),
+              ),
+              WkmCartIcon(
+                icon: Icons.shopping_cart_outlined,
+                size: 22,
+                color: WkmColors.dark,
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const CartScreen()),
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Pencarian kini bisa diakses langsung dari tab Menu, tidak hanya
+          // lewat search bar di Dashboard.
+          Semantics(
+            button: true,
+            label: 'Cari menu',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SearchScreen()),
+                );
+              },
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: WkmColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      decoration: const BoxDecoration(
+                        color: orange,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.search,
+                        color: Colors.white,
+                        size: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Cari menu...',
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          color: WkmColors.muted,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward,
+                      color: orange,
+                      size: 16,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Info Menu',
-            onPressed: _showMenuInfo,
-            icon: const Icon(Icons.info_outline, size: 22, color: textColor),
-          ),
-          WkmCartIcon(
-            icon: Icons.shopping_cart_outlined,
-            size: 22,
-            color: WkmColors.dark,
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CartScreen()),
-              );
-            },
           ),
         ],
       ),
@@ -277,7 +347,8 @@ class _MenuScreenState extends State<MenuScreen> {
 
             // Subtitle
             const Text(
-              'Sepertinya koneksi sedang bermasalah.\nCoba muat ulang untuk melihat menu terbaru.',
+              'Katalog menu lokal belum tampil.\nCoba muat ulang untuk '
+              'menyegarkan daftar menu.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'Inter',
@@ -373,7 +444,8 @@ class _MenuScreenState extends State<MenuScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Pastikan koneksi internet stabil atau coba lagi beberapa saat.',
+                    'Menu disimpan di perangkat pada versi demo ini, jadi '
+                    'memuat ulang tidak memerlukan koneksi internet.',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 11,
@@ -394,7 +466,7 @@ class _MenuScreenState extends State<MenuScreen> {
   Widget _buildLoadedMenu(List<Menu> filteredProducts) {
     return Column(
       children: [
-        // Category Chips (No searchbar!)
+        // Category Chips (pencarian ada di header)
         SizedBox(
           height: 44,
           child: ListView.separated(
@@ -504,10 +576,13 @@ class _MenuScreenState extends State<MenuScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => MenuDetailScreen(
+          menuItemId: product.id,
           menuName: product.name,
           menuPrice: wkmRupiah(product.price),
           menuImage: product.image,
           menuDescription: product.description,
+          stock: product.stock,
+          isAvailable: product.isAvailable,
         ),
       ),
     );
@@ -538,19 +613,12 @@ class _MenuScreenState extends State<MenuScreen> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.asset(
-                    product.image,
+                  child: WkmImage(
+                    image: product.image,
                     width: 78,
                     height: 78,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) {
-                      return Container(
-                        width: 78,
-                        height: 78,
-                        color: const Color(0xFFFFE0C2),
-                        child: const Icon(Icons.restaurant, color: orange),
-                      );
-                    },
+                    fallbackIcon: Icons.restaurant,
                   ),
                 ),
                 const SizedBox(width: 10),

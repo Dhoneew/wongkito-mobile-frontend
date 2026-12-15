@@ -1,72 +1,79 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile_user/data/order_store.dart';
-import 'package:mobile_user/features/orders/models/cart_item.dart';
+import 'package:mobile_user/features/orders/models/order.dart';
+import 'package:mobile_user/features/orders/repositories/order_repository.dart';
+import 'package:mobile_user/features/orders/viewmodels/order_viewmodel.dart';
 import 'package:mobile_user/features/orders/views/payment_screen.dart';
 
-CartItem _item() {
-  return CartItem(
-    menuName: 'Kopi Susu',
-    menuImage: 'assets/images/kopi_susu.png',
-    price: 18000,
-    sugarLevel: 'Normal (100%)',
-    extraShot: false,
-    temperature: 'Ice (Dingin)',
-    quantity: 1,
-  );
-}
+import '../core/mock_backend.dart';
 
 void main() {
-  testWidgets('QRIS memakai total order nyata dan batal mengembalikan item', (
-    tester,
-  ) async {
-    final store = OrderStore.instance;
-    for (final item in List<CartItem>.from(store.cart)) {
-      store.removeItem(item);
-    }
+  testWidgets('QRIS menampilkan nominal nyata dan membatalkan pesanan ke backend',
+      (tester) async {
+    var cancelCalled = false;
+    final mock = MockBackendHelper.createClient((req) async {
+      if (req.url.path == '/api/customer/orders/ord-1/cancel') {
+        cancelCalled = true;
+        return MockBackendHelper.jsonResponse({
+          'order': MockBackendHelper.sampleOrderJson(
+            id: 'ord-1',
+            status: 'cancelled',
+            paymentTxStatus: 'cancelled',
+          ),
+        });
+      }
+      return MockBackendHelper.jsonResponse({
+        'order': MockBackendHelper.sampleOrderJson(
+          id: 'ord-1',
+          total: 18000,
+          qrImageUrl: null,
+        ),
+      });
+    });
 
-    store.setPaymentMethod('QRIS');
-    store.addItem(_item());
-    final orderId = store.checkout();
-
-    expect(orderId, isNotNull);
-    expect(store.cart, isEmpty);
-
-    final order = store.viewModel.getOrderById(orderId!);
-    expect(order, isNotNull);
-    expect(order!.price, 18000);
+    final repo = OrderRepository(apiClient: mock.client);
+    final vm = OrderViewModel(repo);
+    repo.upsertOrder(
+      Order.fromBackendJson(
+        MockBackendHelper.sampleOrderJson(
+          id: 'ord-1',
+          total: 18000,
+          qrImageUrl: null,
+        ),
+      ),
+    );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: PaymentCodeScreen(orderId: orderId, totalAmount: order.price),
+        home: PaymentCodeScreen(
+          orderId: 'ord-1',
+          totalAmount: 18000,
+          viewModel: vm,
+          enableAutoPolling: false,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // Kartu rincian ada di dalam ListView, jadi perlu digulir ke viewport.
-    await tester.ensureVisible(
-      find.textContaining('18.000', skipOffstage: false),
-    );
-    await tester.pump();
-
-    // Tidak ada fallback dummy 36000; yang tampil adalah total pesanan nyata.
     expect(find.textContaining('18.000'), findsWidgets);
-    expect(find.textContaining('36.000'), findsNothing);
+    expect(find.text('SAYA SUDAH BAYAR'), findsNothing);
 
-    await tester.tap(find.text('Batalkan Pembayaran'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Batalkan Pembayaran?'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Batalkan'),
-      ),
+    final cancelButton = find.text('Batalkan Pesanan');
+    await tester.scrollUntilVisible(
+      cancelButton,
+      200,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(cancelButton);
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
 
-    expect(store.cart, hasLength(1));
-    expect(store.cart.first.menuName, 'Kopi Susu');
-    expect(store.viewModel.getOrderById(orderId), isNull);
+    expect(find.text('Batalkan Pesanan?'), findsOneWidget);
+    await tester.tap(find.text('Ya, Batalkan'));
+    await tester.pumpAndSettle();
+
+    expect(cancelCalled, isTrue);
+    expect(repo.getOrderById('ord-1')?.isCancelled, isTrue);
   });
 }

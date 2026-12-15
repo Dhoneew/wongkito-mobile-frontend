@@ -2,9 +2,17 @@ import '../../menu/models/menu.dart';
 import '../../menu/repositories/menu_repository.dart';
 
 class SearchRepository {
-  /// Pencarian memakai katalog yang sama dengan Menu agar nama, harga,
-  /// deskripsi, dan gambar tidak berbeda antar halaman.
-  final MenuRepository _menuRepository = MenuRepository();
+  final MenuRepository _menuRepository;
+
+  SearchRepository([MenuRepository? menuRepository])
+      : _menuRepository = menuRepository ?? MenuRepository.shared;
 
   List<Menu> getMenus() => _menuRepository.getMenus();
+
+  Future<List<Menu>> fetchMenus({String? categoryId, String? query}) =>
+      _menuRepository.fetchMenus(
+        categoryId: categoryId,
+        query: query,
+        updateCache: categoryId == null && (query == null || query.isEmpty),
+      );
 }

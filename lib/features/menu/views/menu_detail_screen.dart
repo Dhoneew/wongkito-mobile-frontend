@@ -7,27 +7,32 @@ import '../../orders/models/cart_item.dart';
 import '../../orders/viewmodels/order_viewmodel.dart';
 import '../../../theme/wkm_style.dart';
 import '../../../widgets/cart_icon.dart';
+import '../../../widgets/wkm_network_image.dart';
 import '../../../widgets/wkm_skeleton.dart';
 import '../../orders/views/cart_screen.dart';
 
 class MenuDetailScreen extends StatefulWidget {
+  final String? menuItemId;
   final String menuName;
   final String menuPrice;
   final String menuImage;
   final String? menuDescription;
+  final int? stock;
+  final bool isAvailable;
 
-  /// Optional loading/error state. Data lokal browser langsung tersedia,
-  /// jadi skeleton hanya dipakai bila caller benar-benar sedang memuat.
   final bool isLoading;
   final String? errorMessage;
   final VoidCallback? onRetry;
 
   const MenuDetailScreen({
     super.key,
+    this.menuItemId,
     this.menuName = 'Kopi Susu Wong Kito',
     this.menuPrice = 'Rp18.000',
     this.menuImage = 'assets/images/kopi_susu.png',
     this.menuDescription,
+    this.stock,
+    this.isAvailable = true,
     this.isLoading = false,
     this.errorMessage,
     this.onRetry,
@@ -117,6 +122,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
         actions: [
           WkmCartIcon(
             onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const CartScreen()),
@@ -139,24 +145,13 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                   // FOTO MENU
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.asset(
-                      widget.menuImage,
+                    child: WkmImage(
+                      image: widget.menuImage,
                       height: 200,
                       width: double.infinity,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Container(
-                          height: 200,
-                          width: double.infinity,
-                          color: const Color(0xFFFFE0C2),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.local_cafe,
-                            size: 80,
-                            color: goldenOrange,
-                          ),
-                        );
-                      },
+                      fallbackIcon: Icons.local_cafe,
+                      fallbackIconSize: 80,
                     ),
                   ),
 
@@ -1242,15 +1237,39 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
       return;
     }
 
-    _validationError = null;
+    if (_validationError != null) {
+      setState(() => _validationError = null);
+    }
 
     orderViewModel.setOrderType(viewModel.orderType);
     if (viewModel.orderType.startsWith('Dine-in')) {
       orderViewModel.setTableNumber(viewModel.tableNumber);
     }
 
+    if (!widget.isAvailable || (widget.stock != null && widget.stock! <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Menu sedang tidak tersedia atau stok habis.'),
+          backgroundColor: WkmColors.danger,
+        ),
+      );
+      return;
+    }
+
+    if (widget.stock != null && viewModel.quantity > widget.stock!) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Stok tersisa hanya ${widget.stock} porsi.'),
+          backgroundColor: WkmColors.danger,
+        ),
+      );
+      return;
+    }
+
     orderViewModel.addItem(
       CartItem(
+        menuItemId: widget.menuItemId,
+        maxStock: widget.stock,
         menuName: widget.menuName,
         menuImage: widget.menuImage,
         price: viewModel.basePrice,
@@ -1298,6 +1317,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
             label: 'Lihat Keranjang',
             textColor: orange,
             onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const CartScreen()),

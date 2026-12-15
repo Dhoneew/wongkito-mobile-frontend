@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../menu/models/menu.dart';
 import '../repositories/search_repository.dart';
 
@@ -8,19 +9,11 @@ class SearchViewModel extends ChangeNotifier {
 
   SearchViewModel(this.repository);
 
-  /// Label filter dipusatkan di sini agar chip di UI dan logika di ViewModel
-  /// tidak bisa berbeda (misalnya chip "Harga Termurah" tapi kode masih
-  /// mengecek "Harga Terendah").
   static const String defaultCategory = 'Semua';
   static const String defaultSort = 'Relevan';
   static const String defaultPriceRange = 'Semua Harga';
 
-  static const List<String> categories = [
-    defaultCategory,
-    'Kopi',
-    'Non-Kopi',
-    'Makanan',
-  ];
+  static const List<String> categories = Menu.allCategoryLabels;
   static const List<String> sortOptions = [
     defaultSort,
     'Harga Termurah',
@@ -33,23 +26,22 @@ class SearchViewModel extends ChangeNotifier {
     '> Rp20.000',
   ];
 
-  String _query = 'Kopi';
+  String _query = '';
   String _selectedCategory = defaultCategory;
   String _selectedSort = defaultSort;
   String _selectedPriceRange = defaultPriceRange;
+  bool _isLoading = false;
+  String? _errorMessage;
+  List<Menu>? _remoteResults;
 
-  final List<String> _recentSearches = [
-    'Kopi Susu',
-    'Matcha Latte',
-    'Pisang Goreng Keju',
-    'Kopi',
-    'Non-Kopi',
-  ];
+  final List<String> _recentSearches = [];
 
   String get query => _query;
   String get selectedCategory => _selectedCategory;
   String get selectedSort => _selectedSort;
   String get selectedPriceRange => _selectedPriceRange;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
 
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
 
@@ -65,11 +57,12 @@ class SearchViewModel extends ChangeNotifier {
 
   List<Menu> get filteredMenus {
     final query = _query.trim().toLowerCase();
+    final base = _remoteResults ?? repository.getMenus();
 
-    var menus = repository.getMenus().where((menu) {
-      final matchesQuery =
-          query.isEmpty ||
+    var menus = base.where((menu) {
+      final matchesQuery = query.isEmpty ||
           menu.name.toLowerCase().contains(query) ||
+          menu.description.toLowerCase().contains(query) ||
           menu.category.toLowerCase().contains(query);
 
       final matchesCategory =
@@ -97,15 +90,47 @@ class SearchViewModel extends ChangeNotifier {
     return menus;
   }
 
+  Future<void> loadMenus() async {
+    if (_isLoading) return;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final results = await repository.fetchMenus(
+        categoryId: Menu.categoryIdForLabel(_selectedCategory),
+        query: _query.trim().isEmpty ? null : _query.trim(),
+      );
+      _remoteResults = results;
+      _isLoading = false;
+      notifyListeners();
+    } on ApiException catch (e) {
+      _isLoading = false;
+      _errorMessage = e.message;
+      notifyListeners();
+    } catch (_) {
+      _isLoading = false;
+      _errorMessage = 'Gagal memuat hasil pencarian.';
+      notifyListeners();
+    }
+  }
+
   void updateQuery(String value) {
     _query = value;
+    _remoteResults = null;
     notifyListeners();
   }
 
   void search(String value) {
     _query = value;
+    _remoteResults = null;
     _addRecentSearch(value);
     notifyListeners();
+  }
+
+  Future<void> submitSearch(String value) async {
+    search(value);
+    await loadMenus();
   }
 
   void selectRecentSearch(String value) {
@@ -114,7 +139,6 @@ class SearchViewModel extends ChangeNotifier {
 
   void _addRecentSearch(String value) {
     final term = value.trim();
-
     if (term.isEmpty) return;
 
     _recentSearches.remove(term);
@@ -127,6 +151,7 @@ class SearchViewModel extends ChangeNotifier {
 
   void setCategory(String value) {
     _selectedCategory = value;
+    _remoteResults = null;
     notifyListeners();
   }
 
@@ -148,15 +173,15 @@ class SearchViewModel extends ChangeNotifier {
     _selectedCategory = category;
     _selectedSort = sort;
     _selectedPriceRange = priceRange;
+    _remoteResults = null;
     notifyListeners();
   }
 
-  /// Reset hanya menyentuh filter; query yang sedang diketik sengaja tidak
-  /// diubah agar hasil pencarian tetap kontekstual.
   void resetFilters() {
     _selectedCategory = defaultCategory;
     _selectedSort = defaultSort;
     _selectedPriceRange = defaultPriceRange;
+    _remoteResults = null;
     notifyListeners();
   }
 }
