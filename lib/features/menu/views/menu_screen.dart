@@ -19,14 +19,20 @@ class MenuScreen extends StatefulWidget {
   /// mengarah ke Dashboard secara tidak terduga.
   final bool showBackButton;
   final MenuRepository? repository;
+  final bool isActive;
 
-  const MenuScreen({super.key, this.showBackButton = true, this.repository});
+  const MenuScreen({
+    super.key,
+    this.showBackButton = true,
+    this.repository,
+    this.isActive = true,
+  });
 
   @override
   State<MenuScreen> createState() => _MenuScreenState();
 }
 
-class _MenuScreenState extends State<MenuScreen> {
+class _MenuScreenState extends State<MenuScreen> with WidgetsBindingObserver {
   late final MenuViewModel viewModel;
 
   static const Color backgroundColor = WkmColors.background;
@@ -36,13 +42,29 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     viewModel = MenuViewModel(widget.repository ?? MenuRepository.shared);
     viewModel.addListener(_onViewModelChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && viewModel.menus.isEmpty) {
-        viewModel.loadMenus();
+      if (mounted) {
+        viewModel.loadMenus(silent: viewModel.menus.isNotEmpty);
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant MenuScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      viewModel.loadMenus(silent: true);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.isActive) {
+      viewModel.loadMenus(silent: true);
+    }
   }
 
   void _onViewModelChanged() {
@@ -53,6 +75,7 @@ class _MenuScreenState extends State<MenuScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     viewModel.removeListener(_onViewModelChanged);
     viewModel.dispose();
     super.dispose();
@@ -507,65 +530,74 @@ class _MenuScreenState extends State<MenuScreen> {
 
         // Product List
         Expanded(
-          child: filteredProducts.isEmpty
-              ? Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.restaurant_menu_outlined,
-                          size: 40,
-                          color: orange,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Belum ada menu di kategori ini',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Coba lihat semua menu yang tersedia.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 11,
-                            color: WkmColors.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          height: 42,
-                          child: OutlinedButton(
-                            onPressed: () => viewModel.selectCategory(0),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: orange,
-                              side: const BorderSide(color: orange),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: const Text('Lihat Semua Menu'),
-                          ),
-                        ),
-                      ],
+          child: RefreshIndicator(
+            color: orange,
+            onRefresh: () => viewModel.loadMenus(silent: true),
+            child: filteredProducts.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 48,
                     ),
+                    children: [
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.restaurant_menu_outlined,
+                            size: 40,
+                            color: orange,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Belum ada menu di kategori ini',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: textColor,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Coba lihat semua menu yang tersedia.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 11,
+                              color: WkmColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 42,
+                            child: OutlinedButton(
+                              onPressed: () => viewModel.selectCategory(0),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: orange,
+                                side: const BorderSide(color: orange),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text('Lihat Semua Menu'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    itemCount: filteredProducts.length,
+                    itemBuilder: (context, index) {
+                      return _buildProductCard(filteredProducts[index]);
+                    },
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  itemCount: filteredProducts.length,
-                  itemBuilder: (context, index) {
-                    return _buildProductCard(filteredProducts[index]);
-                  },
-                ),
+          ),
         ),
       ],
     );
@@ -581,6 +613,9 @@ class _MenuScreenState extends State<MenuScreen> {
           menuPrice: wkmRupiah(product.price),
           menuImage: product.image,
           menuDescription: product.description,
+          categoryId: product.categoryId,
+          productType: product.productType,
+          customizationGroups: product.customizationGroups,
           stock: product.stock,
           isAvailable: product.isAvailable,
         ),
@@ -645,16 +680,20 @@ class _MenuScreenState extends State<MenuScreen> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: WkmColors.successSoft,
+                              color: product.canOrder
+                                  ? WkmColors.successSoft
+                                  : WkmColors.dangerSoft,
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Text(
-                              'Tersedia',
+                            child: Text(
+                              product.canOrder ? 'Tersedia' : 'Stok Habis',
                               style: TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: WkmColors.success,
+                                color: product.canOrder
+                                    ? WkmColors.success
+                                    : WkmColors.danger,
                               ),
                             ),
                           ),
@@ -691,29 +730,36 @@ class _MenuScreenState extends State<MenuScreen> {
                 Expanded(
                   child: Text(
                     product.note,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 11,
-                      color: WkmColors.muted,
+                      fontWeight:
+                          product.canOrder ? FontWeight.normal : FontWeight.w600,
+                      color: product.canOrder
+                          ? WkmColors.muted
+                          : WkmColors.danger,
                     ),
                   ),
                 ),
                 SizedBox(
                   height: 32,
                   child: ElevatedButton(
-                    onPressed: () => _openDetail(product),
+                    onPressed:
+                        product.canOrder ? () => _openDetail(product) : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: orange,
+                      disabledBackgroundColor: WkmColors.disabled,
                       foregroundColor: Colors.white,
+                      disabledForegroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(6),
                       ),
                     ),
-                    child: const Text(
-                      '+ Tambah',
-                      style: TextStyle(
+                    child: Text(
+                      product.canOrder ? '+ Tambah' : 'Habis',
+                      style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 11,
                         fontWeight: FontWeight.bold,

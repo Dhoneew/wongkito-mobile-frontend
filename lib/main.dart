@@ -61,10 +61,14 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     final pages = <Widget>[
       DashboardScreen(
+        isActive: selectedIndex == 0,
         onOpenMenu: () => _selectTab(1),
         onNavigateTab: _selectTab,
       ),
-      const MenuScreen(showBackButton: false),
+      MenuScreen(
+        showBackButton: false,
+        isActive: selectedIndex == 1,
+      ),
       OrdersScreen(isActive: selectedIndex == 2),
       ProfileScreen(onNavigateTab: _selectTab),
     ];

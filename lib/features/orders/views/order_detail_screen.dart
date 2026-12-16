@@ -464,6 +464,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   }
 
   Widget _buildTotalCard(Order order) {
+    final hasBreakdown =
+        order.subtotal > 0 || order.tax > 0 || order.discount > 0;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -471,25 +473,71 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: WkmColors.border),
       ),
+      child: Column(
+        children: [
+          if (hasBreakdown) ...[
+            _priceRow('Subtotal', wkmRupiah(order.subtotal)),
+            if (order.discount > 0)
+              _priceRow(
+                'Diskon',
+                '-${wkmRupiah(order.discount)}',
+                valueColor: WkmColors.success,
+              ),
+            if (order.tax > 0) _priceRow('Pajak', wkmRupiah(order.tax)),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Divider(height: 1, color: WkmColors.border),
+            ),
+          ],
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total Pesanan',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: WkmColors.dark,
+                ),
+              ),
+              Text(
+                wkmRupiah(order.price),
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: WkmColors.orange,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priceRow(String label, String value, {Color? valueColor}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text(
-            'Total Pesanan',
-            style: TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: WkmColors.dark,
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12.5,
+              color: WkmColors.muted,
             ),
           ),
           Text(
-            wkmRupiah(order.price),
-            style: const TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: WkmColors.orange,
+            value,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: valueColor ?? WkmColors.dark,
             ),
           ),
         ],

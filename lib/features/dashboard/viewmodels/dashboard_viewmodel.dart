@@ -16,7 +16,19 @@ class DashboardViewModel extends ChangeNotifier {
   DashboardViewModel(
     this.repository, {
     this.aiCooldownDuration = defaultAiCooldown,
-  });
+  }) {
+    repository.addMenuListener(_onMenusChanged);
+  }
+
+  void _onMenusChanged() {
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    repository.removeMenuListener(_onMenusChanged);
+    super.dispose();
+  }
 
   String _selectedCategory = 'Semua';
   bool _isLoading = false;
@@ -77,11 +89,13 @@ class DashboardViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadDashboard() async {
+  Future<void> loadDashboard({bool silent = false}) async {
     if (_isLoading) return;
     _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    if (!silent) {
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       await Future.wait([
@@ -89,14 +103,19 @@ class DashboardViewModel extends ChangeNotifier {
         repository.fetchPromos(),
       ]);
       _isLoading = false;
+      _errorMessage = null;
       notifyListeners();
     } on ApiException catch (e) {
       _isLoading = false;
-      _errorMessage = e.message;
+      if (!silent || repository.getMenus().isEmpty) {
+        _errorMessage = e.message;
+      }
       notifyListeners();
     } catch (_) {
       _isLoading = false;
-      _errorMessage = 'Gagal memuat data beranda.';
+      if (!silent || repository.getMenus().isEmpty) {
+        _errorMessage = 'Gagal memuat data beranda.';
+      }
       notifyListeners();
     }
   }

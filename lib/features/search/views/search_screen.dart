@@ -36,7 +36,7 @@ class _SearchScreenState extends State<SearchScreen> {
     viewModel = SearchViewModel(widget.repository ?? SearchRepository());
     viewModel.addListener(_onViewModelChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && viewModel.filteredMenus.isEmpty) {
+      if (mounted) {
         viewModel.loadMenus();
       }
     });
@@ -219,8 +219,12 @@ class _SearchScreenState extends State<SearchScreen> {
             Expanded(
               child: widget.isLoading || viewModel.isLoading
                   ? const WkmSearchResultSkeleton()
-                  : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  : RefreshIndicator(
+                      color: orange,
+                      onRefresh: viewModel.loadMenus,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -382,6 +386,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         ],
                       ],
                     ),
+                    ),
             ),
           ],
         ),
@@ -402,6 +407,9 @@ class _SearchScreenState extends State<SearchScreen> {
               menuPrice: wkmRupiah(menu.price),
               menuImage: menu.image,
               menuDescription: menu.description,
+              categoryId: menu.categoryId,
+              productType: menu.productType,
+              customizationGroups: menu.customizationGroups,
               stock: menu.stock,
               isAvailable: menu.isAvailable,
             ),
@@ -455,6 +463,20 @@ class _SearchScreenState extends State<SearchScreen> {
                       fontFamily: 'Inter',
                       fontSize: 11,
                       color: secondaryTextColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    menu.note,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 11,
+                      fontWeight: menu.canOrder
+                          ? FontWeight.normal
+                          : FontWeight.w600,
+                      color: menu.canOrder
+                          ? WkmColors.success
+                          : WkmColors.danger,
                     ),
                   ),
                 ],

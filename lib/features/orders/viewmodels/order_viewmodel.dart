@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../theme/wkm_style.dart';
+import '../../menu/models/menu.dart';
+import '../../menu/repositories/menu_repository.dart';
 import '../models/cart_item.dart';
 import '../models/order.dart';
 import '../repositories/order_repository.dart';
@@ -32,6 +34,28 @@ class OrderViewModel extends ChangeNotifier {
 
   int get cartTotal => repository.cartTotal;
   int get cartQuantity => repository.cartQuantity;
+  double get taxRate => repository.taxRate;
+  double get serviceChargeRate => repository.serviceChargeRate;
+  int get cartSubtotal => repository.cartSubtotal;
+  int get cartDiscount => repository.cartDiscount;
+  int get cartTax => repository.cartTax;
+  int get cartServiceCharge => repository.cartServiceCharge;
+  int get cartGrandTotal => repository.cartGrandTotal;
+
+  String get taxRateLabel {
+    final r = repository.taxRate;
+    return r == r.truncateToDouble() ? '${r.toInt()}%' : '$r%';
+  }
+
+  /// Memuat konfigurasi tarif pajak & layanan resmi dari `GET /api/customer/pricing-config`.
+  Future<void> loadPricingConfig() async {
+    try {
+      await repository.fetchPricingConfig();
+      notifyListeners();
+    } catch (_) {
+      // Tetap gunakan tarif terakhir jika offline atau mock test tidak menyediakan endpoint ini.
+    }
+  }
 
   int get selectedTab => _selectedTab;
   bool get isLoading => _isLoading;
@@ -64,6 +88,42 @@ class OrderViewModel extends ChangeNotifier {
   String rupiah(int value) => wkmRupiah(value);
 
   // CART ACTIONS
+
+  int quantityInCartForMenu(String menuItemId) =>
+      repository.quantityInCartForMenu(menuItemId);
+
+  void syncCartWithMenus(List<Menu> menus) {
+    repository.syncCartWithMenus(menus);
+    notifyListeners();
+  }
+
+  /// Menyegarkan katalog menu dari server (`GET /api/customer/menus`) lalu
+  /// memvalidasi seluruh item reguler di keranjang terhadap stok terbaru.
+  /// Mengembalikan pesan error bila ada stok habis/kurang, atau `null` bila aman.
+  Future<String?> refreshAndValidateCartStock({
+    MenuRepository? menuRepository,
+  }) async {
+    final repo = menuRepository ?? MenuRepository.shared;
+    final hasRegularMenuWithId = repository.cart.any(
+      (ci) => !ci.isPromo && (ci.menuItemId?.trim().isNotEmpty ?? false),
+    );
+    if (!hasRegularMenuWithId) return null;
+
+    try {
+      final latestMenus = await repo.fetchMenus();
+      final error = repository.validateCartStockAgainst(latestMenus);
+      notifyListeners();
+      return error;
+    } catch (_) {
+      // Bila offline atau mock test tidak menyediakan /menus, lanjutkan ke
+      // validasi atomik di endpoint checkout backend.
+      return null;
+    }
+  }
+
+  void _refreshCatalogStockInBackground() {
+    MenuRepository.shared.fetchMenus().catchError((_) => <Menu>[]);
+  }
 
   void addItem(CartItem item) {
     _pendingIdempotencyKey = null;
@@ -179,6 +239,7 @@ class OrderViewModel extends ChangeNotifier {
       _pendingIdempotencyKey = null;
       _isSubmitting = false;
       notifyListeners();
+      _refreshCatalogStockInBackground();
       return order;
     } on ApiException catch (e) {
       // Reset Idempotency-Key untuk error permanen (400/404/409 stok/limit/502)
@@ -190,6 +251,9 @@ class OrderViewModel extends ChangeNotifier {
           e.statusCode == 502 ||
           (e.statusCode == 409 && !isStillProcessing)) {
         _pendingIdempotencyKey = null;
+      }
+      if (e.statusCode == 409) {
+        _refreshCatalogStockInBackground();
       }
       _isSubmitting = false;
       _errorMessage = e.message;
@@ -213,6 +277,7 @@ class OrderViewModel extends ChangeNotifier {
       final updated = await repository.cancelOrderRemote(orderId);
       _isSubmitting = false;
       notifyListeners();
+      _refreshCatalogStockInBackground();
       return updated;
     } on ApiException catch (e) {
       _isSubmitting = false;

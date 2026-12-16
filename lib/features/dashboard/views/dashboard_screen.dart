@@ -23,6 +23,7 @@ class DashboardScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigateTab;
   final DashboardRepository? repository;
   final bool isLoading;
+  final bool isActive;
 
   const DashboardScreen({
     super.key,
@@ -30,6 +31,7 @@ class DashboardScreen extends StatefulWidget {
     this.onNavigateTab,
     this.repository,
     this.isLoading = false,
+    this.isActive = true,
   });
 
   @override
@@ -62,9 +64,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     viewModel.addListener(_onViewModelChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (viewModel.recommendedMenus.isEmpty && viewModel.promos.isEmpty) {
-        viewModel.loadDashboard();
-      }
+      final hasCachedData =
+          viewModel.recommendedMenus.isNotEmpty || viewModel.promos.isNotEmpty;
+      viewModel.loadDashboard(silent: hasCachedData);
       // Ambil rekomendasi AI tersimpan dari PostgreSQL tanpa memanggil Gemini.
       viewModel.loadLatestAiRecommendations();
       NotificationViewModel.shared.loadNotifications(silent: true);
@@ -74,8 +76,19 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   @override
+  void didUpdateWidget(covariant DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      viewModel.loadDashboard(silent: true);
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (widget.isActive) {
+        viewModel.loadDashboard(silent: true);
+      }
       NotificationViewModel.shared.loadNotifications(silent: true);
       NotificationViewModel.shared.startPolling();
     } else {
@@ -98,21 +111,26 @@ class _DashboardScreenState extends State<DashboardScreen>
           children: [
             _buildHeader(context),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-                children: [
-                  if (widget.isLoading || viewModel.isLoading)
-                    const WkmBannerSkeleton()
-                  else
-                    _buildPromoBanner(context),
-                  const SizedBox(height: 14),
-                  _buildCategories(),
-                  const SizedBox(height: 14),
-                  _buildRecommendations(context),
-                  _buildHighlightCard(context),
-                  const SizedBox(height: 14),
-                  _buildAiRecommendationSection(context),
-                ],
+              child: RefreshIndicator(
+                color: orange,
+                onRefresh: () => viewModel.loadDashboard(silent: true),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+                  children: [
+                    if (widget.isLoading || viewModel.isLoading)
+                      const WkmBannerSkeleton()
+                    else
+                      _buildPromoBanner(context),
+                    const SizedBox(height: 14),
+                    _buildCategories(),
+                    const SizedBox(height: 14),
+                    _buildRecommendations(context),
+                    _buildHighlightCard(context),
+                    const SizedBox(height: 14),
+                    _buildAiRecommendationSection(context),
+                  ],
+                ),
               ),
             ),
           ],
@@ -677,6 +695,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             menuPrice: price,
             menuImage: image,
             menuDescription: description,
+            categoryId: menu.categoryId,
+            productType: menu.productType,
+            customizationGroups: menu.customizationGroups,
             stock: menu.stock,
             isAvailable: menu.isAvailable,
           ),
@@ -731,6 +752,18 @@ class _DashboardScreenState extends State<DashboardScreen>
                 color: textColor,
               ),
             ),
+            const SizedBox(height: 2),
+            Text(
+              menu.canOrder ? 'Stok ${menu.stock}' : 'Stok habis',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: menu.canOrder ? WkmColors.success : WkmColors.danger,
+              ),
+            ),
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
@@ -738,7 +771,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               child: ElevatedButton(
                 onPressed: openDetail,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: orange,
+                  backgroundColor: menu.canOrder ? orange : WkmColors.disabled,
                   foregroundColor: Colors.white,
                   padding: EdgeInsets.zero,
                   elevation: 0,
@@ -746,9 +779,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                child: const Text(
-                  'Lihat Detail',
-                  style: TextStyle(
+                child: Text(
+                  menu.canOrder ? 'Lihat Detail' : 'Stok Habis',
+                  style: const TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -780,6 +813,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               menuPrice: wkmRupiah(highlight.price),
               menuImage: highlight.image,
               menuDescription: highlight.description,
+              categoryId: highlight.categoryId,
+              productType: highlight.productType,
+              customizationGroups: highlight.customizationGroups,
               stock: highlight.stock,
               isAvailable: highlight.isAvailable,
             ),
@@ -1026,6 +1062,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                         menuPrice: wkmRupiah(rec.menu.price),
                         menuImage: rec.menu.image,
                         menuDescription: rec.menu.description,
+                        categoryId: rec.menu.categoryId,
+                        productType: rec.menu.productType,
+                        customizationGroups: rec.menu.customizationGroups,
                         stock: rec.menu.stock,
                         isAvailable: rec.menu.isAvailable,
                       ),

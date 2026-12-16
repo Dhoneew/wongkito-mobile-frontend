@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../menu/models/ai_recommendation.dart';
 import '../../menu/models/menu.dart';
 import '../../menu/models/promo.dart';
@@ -8,6 +10,12 @@ class DashboardRepository {
 
   DashboardRepository([MenuRepository? menuRepository])
       : _menuRepository = menuRepository ?? MenuRepository.shared;
+
+  void addMenuListener(VoidCallback listener) =>
+      _menuRepository.addListener(listener);
+
+  void removeMenuListener(VoidCallback listener) =>
+      _menuRepository.removeListener(listener);
 
   List<Menu> getMenus() => _menuRepository.getMenus();
 

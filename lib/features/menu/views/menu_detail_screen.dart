@@ -1,3 +1,6 @@
+import '../models/menu.dart';
+import '../models/menu_customization.dart';
+import '../repositories/menu_repository.dart';
 import '../viewmodels/menu_detail_viewmodel.dart';
 
 import 'package:flutter/material.dart';
@@ -17,6 +20,9 @@ class MenuDetailScreen extends StatefulWidget {
   final String menuPrice;
   final String menuImage;
   final String? menuDescription;
+  final String? categoryId;
+  final String? productType;
+  final List<MenuCustomizationGroup>? customizationGroups;
   final int? stock;
   final bool isAvailable;
 
@@ -31,6 +37,9 @@ class MenuDetailScreen extends StatefulWidget {
     this.menuPrice = 'Rp18.000',
     this.menuImage = 'assets/images/kopi_susu.png',
     this.menuDescription,
+    this.categoryId,
+    this.productType,
+    this.customizationGroups,
     this.stock,
     this.isAvailable = true,
     this.isLoading = false,
@@ -57,18 +66,67 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
   /// Pesan validasi terakhir dipakai untuk petunjuk inline dekat field.
   /// Petunjuk otomatis hilang begitu pilihannya diisi.
   String? _validationError;
+  String? _missingGroupId;
+
+  late int? _liveStock;
+  late bool _liveIsAvailable;
+  late String _liveMenuName;
+  late String _liveMenuImage;
+  String? _liveMenuDescription;
+  late String _liveProductType;
+
+  bool get _canOrder => _liveIsAvailable && (_liveStock == null || _liveStock! > 0);
+
+  int? get _remainingAddableStock {
+    if (!_liveIsAvailable) return 0;
+    final stock = _liveStock;
+    if (stock == null) return null;
+    final id = widget.menuItemId?.trim() ?? '';
+    final alreadyInCart =
+        id.isNotEmpty ? orderViewModel.quantityInCartForMenu(id) : 0;
+    final remaining = stock - alreadyInCart;
+    return remaining < 0 ? 0 : remaining;
+  }
 
   @override
   void initState() {
     super.initState();
 
     orderViewModel = OrderStore.instance.viewModel;
+    orderViewModel.addListener(_onOrderChanged);
+
+    _liveStock = widget.stock;
+    _liveIsAvailable = widget.isAvailable;
+    _liveMenuName = widget.menuName;
+    _liveMenuImage = widget.menuImage;
+    _liveMenuDescription = widget.menuDescription;
+    _liveProductType = (widget.productType != null &&
+            widget.productType!.trim().isNotEmpty)
+        ? widget.productType!.trim().toLowerCase()
+        : MenuCustomizationGroup.inferProductType(
+            categoryId: widget.categoryId ?? '',
+            name: widget.menuName,
+          );
+
+    final List<MenuCustomizationGroup> initialGroups;
+    if (widget.customizationGroups != null) {
+      initialGroups = widget.customizationGroups!;
+    } else if (widget.categoryId != null || widget.productType != null) {
+      initialGroups = MenuCustomizationGroup.defaultsFor(
+        categoryId: widget.categoryId ?? '',
+        name: widget.menuName,
+        productType: widget.productType,
+      );
+    } else {
+      initialGroups = MenuCustomizationGroup.defaultCoffeeGroups;
+    }
 
     final digits = widget.menuPrice.replaceAll(RegExp(r'[^0-9]'), '');
     final price = int.tryParse(digits) ?? 18000;
 
     viewModel = MenuDetailViewModel(
       basePrice: price,
+      customizationGroups: initialGroups,
       orderType: orderViewModel.orderType == 'Take Away'
           ? 'Take Away (Bungkus)'
           : 'Dine-in (Makan di Tempat)',
@@ -77,6 +135,50 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
           : orderViewModel.tableNumber,
     );
     viewModel.addListener(_onViewModelChanged);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _refreshMenuDetail();
+      }
+    });
+  }
+
+  Future<void> _refreshMenuDetail() async {
+    final id = widget.menuItemId?.trim() ?? '';
+    if (id.isEmpty) return;
+
+    try {
+      final Menu fresh = await MenuRepository.shared.fetchMenuDetail(id);
+      if (!mounted) return;
+      setState(() {
+        _liveStock = fresh.stock;
+        _liveIsAvailable = fresh.isAvailable;
+        _liveMenuName = fresh.name;
+        _liveProductType = fresh.productType;
+        if (fresh.image.isNotEmpty) _liveMenuImage = fresh.image;
+        if (fresh.description.isNotEmpty) {
+          _liveMenuDescription = fresh.description;
+        }
+      });
+      if (widget.customizationGroups == null) {
+        viewModel.updateCustomizationGroups(fresh.customizationGroups);
+      }
+      final remaining = _remainingAddableStock;
+      if (remaining != null) {
+        viewModel.clampQuantity(remaining);
+      }
+    } catch (_) {
+      // Tetap gunakan data terakhir jika offline atau pada unit test terisolasi.
+    }
+  }
+
+  void _onOrderChanged() {
+    if (!mounted) return;
+    final remaining = _remainingAddableStock;
+    if (remaining != null) {
+      viewModel.clampQuantity(remaining);
+    }
+    setState(() {});
   }
 
   void _onViewModelChanged() {
@@ -86,13 +188,14 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
   }
 
   String get menuDescription {
-    final description = widget.menuDescription?.trim() ?? '';
+    final description = _liveMenuDescription?.trim() ?? '';
     if (description.isNotEmpty) return description;
-    return '${widget.menuName} dari Warkop Wong Kito, disiapkan segar sesuai pesananmu.';
+    return '$_liveMenuName dari Warkop Wong Kito, disiapkan segar sesuai pesananmu.';
   }
 
   @override
   void dispose() {
+    orderViewModel.removeListener(_onOrderChanged);
     viewModel.removeListener(_onViewModelChanged);
     viewModel.dispose();
     super.dispose();
@@ -136,17 +239,21 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
             ? const WkmMenuDetailSkeleton()
             : widget.errorMessage != null
             ? _buildErrorState()
-            : ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                children: [
+            : RefreshIndicator(
+                color: orange,
+                onRefresh: _refreshMenuDetail,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  children: [
                   // FOTO MENU
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: WkmImage(
-                      image: widget.menuImage,
+                      image: _liveMenuImage,
                       height: 200,
                       width: double.infinity,
                       fit: BoxFit.cover,
@@ -170,7 +277,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                widget.menuName,
+                                _liveMenuName,
                                 style: const TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 19,
@@ -181,16 +288,31 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const Padding(
-                              padding: EdgeInsets.only(top: 2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _canOrder
+                                    ? WkmColors.successSoft
+                                    : WkmColors.dangerSoft,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                               child: Text(
-                                'TERSEDIA',
+                                !_canOrder
+                                    ? 'STOK HABIS'
+                                    : (_liveStock != null
+                                          ? 'TERSEDIA · STOK $_liveStock'
+                                          : 'TERSEDIA'),
                                 style: TextStyle(
                                   fontFamily: 'Inter',
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: dark,
-                                  letterSpacing: 0.5,
+                                  color: _canOrder
+                                      ? WkmColors.success
+                                      : WkmColors.danger,
+                                  letterSpacing: 0.3,
                                 ),
                               ),
                             ),
@@ -225,124 +347,31 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 10),
-
-                  // 1. LEVEL GULA
-                  _buildSectionContainer(
-                    title: '1. Level Gula',
-                    badge: 'Wajib (1)',
-                    children: [
-                      _buildOptionItem(
-                        title: 'Normal (100%)',
-                        trailingText: 'Rekomendasi',
-                        isSelected: viewModel.sugarLevel == 'Normal (100%)',
-                        onTap: () {
-                          viewModel.selectSugarLevel('Normal (100%)');
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _buildOptionItem(
-                        title: 'Less Sugar (50%)',
-                        isSelected: viewModel.sugarLevel == 'Less Sugar (50%)',
-                        onTap: () {
-                          viewModel.selectSugarLevel('Less Sugar (50%)');
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _buildOptionItem(
-                        title: 'No Sugar (0%)',
-                        isSelected: viewModel.sugarLevel == 'No Sugar (0%)',
-                        onTap: () {
-                          viewModel.selectSugarLevel('No Sugar (0%)');
-                        },
-                      ),
-                      if (_validationError != null &&
-                          _validationError!.contains('gula') &&
-                          viewModel.sugarLevel == null) ...[
-                        const SizedBox(height: 8),
-                        _buildInlineHint('Pilih level gula untuk melanjutkan.'),
-                      ],
-                    ],
-                  ),
+                  // KONFIGURASI DINAMIS BERDASARKAN JENIS & OPSI PRODUK
+                  for (
+                    int i = 0;
+                    i < viewModel.customizationGroups.length;
+                    i++
+                  ) ...[
+                    const SizedBox(height: 10),
+                    _buildCustomizationGroupSection(
+                      index: i + 1,
+                      group: viewModel.customizationGroups[i],
+                    ),
+                  ],
 
                   const SizedBox(height: 10),
 
-                  // 2. EXTRA SHOT ESPRESSO
-                  _buildSectionContainer(
-                    title: '2. Extra Shot Espresso',
-                    badge: 'Opsional',
-                    children: [
-                      _buildOptionItem(
-                        title: 'Tidak',
-                        trailingText: 'Rp0',
-                        isSelected: viewModel.extraShot == false,
-                        onTap: () {
-                          viewModel.selectExtraShot(false);
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _buildOptionItem(
-                        title: 'Extra Shot (+Rp5.000)',
-                        trailingText: '+Rp5.000',
-                        trailingBold: true,
-                        isSelected: viewModel.extraShot == true,
-                        onTap: () {
-                          viewModel.selectExtraShot(true);
-                        },
-                      ),
-                    ],
-                  ),
+                  // CATATAN PESANAN (OPSIONAL)
+                  _buildNoteSection(),
 
                   const SizedBox(height: 10),
 
-                  // 3. SUHU PENYAJIAN
+                  // TIPE PESANAN
                   _buildSectionContainer(
-                    title: '3. Suhu Penyajian',
-                    badge: 'Wajib',
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildOptionItem(
-                              title: 'Ice (Dingin)',
-                              trailingIcon: Icons.ac_unit,
-                              isSelected:
-                                  viewModel.temperature == 'Ice (Dingin)',
-                              onTap: () {
-                                viewModel.selectTemperature('Ice (Dingin)');
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _buildOptionItem(
-                              title: 'Hot (Panas)',
-                              trailingIcon: Icons.local_fire_department,
-                              isSelected:
-                                  viewModel.temperature == 'Hot (Panas)',
-                              onTap: () {
-                                viewModel.selectTemperature('Hot (Panas)');
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_validationError != null &&
-                          _validationError!.contains('suhu') &&
-                          viewModel.temperature == null) ...[
-                        const SizedBox(height: 8),
-                        _buildInlineHint(
-                          'Pilih suhu penyajian untuk melanjutkan.',
-                        ),
-                      ],
-                    ],
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  // 4. TIPE PESANAN
-                  _buildSectionContainer(
-                    title: '4. Tipe Pesanan',
+                    title: viewModel.hasCustomizations
+                        ? '${viewModel.customizationGroups.length + 1}. Tipe Pesanan'
+                        : 'Tipe Pesanan',
                     badgeWidget: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,
@@ -538,14 +567,26 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                                 ),
                               ),
                               InkWell(
-                                onTap: viewModel.increaseQuantity,
+                                onTap: (!_canOrder ||
+                                        (_remainingAddableStock != null &&
+                                            viewModel.quantity >=
+                                                _remainingAddableStock!))
+                                    ? null
+                                    : () => viewModel.increaseQuantity(
+                                        maxQuantity: _remainingAddableStock,
+                                      ),
                                 borderRadius: BorderRadius.circular(6),
                                 child: Container(
                                   width: 44,
                                   height: 44,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    color: (!_canOrder ||
+                                            (_remainingAddableStock != null &&
+                                                viewModel.quantity >=
+                                                    _remainingAddableStock!))
+                                        ? WkmColors.border
+                                        : Colors.white,
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: const Icon(
@@ -619,7 +660,10 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: viewModel.quantity > 0 ? _addToCart : null,
+                      onPressed:
+                          (_canOrder && viewModel.quantity > 0)
+                              ? _addToCart
+                              : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: orange,
                         disabledBackgroundColor: WkmColors.disabled,
@@ -631,9 +675,9 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      child: const Text(
-                        'Tambah ke Keranjang',
-                        style: TextStyle(
+                      child: Text(
+                        _canOrder ? 'Tambah ke Keranjang' : 'Stok Habis',
+                        style: const TextStyle(
                           fontFamily: 'Poppins',
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -645,6 +689,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
 
                   const SizedBox(height: 16),
                 ],
+              ),
               ),
       ),
     );
@@ -677,14 +722,247 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
     );
   }
 
+  /// Membangun satu section opsi kustomisasi secara dinamis dari konfigurasi produk.
+  Widget _buildCustomizationGroupSection({
+    required int index,
+    required MenuCustomizationGroup group,
+  }) {
+    final badge = group.required
+        ? (group.allowMultiple ? 'Wajib' : 'Wajib (1)')
+        : (group.allowMultiple ? 'Opsional · Bisa >1' : 'Opsional');
+    final isMissing =
+        _validationError != null &&
+        _missingGroupId == group.id &&
+        group.required &&
+        viewModel.selectedOptionsForGroup(group.id).isEmpty;
+
+    IconData? resolveIcon(String? key) {
+      if (key == 'ice') return Icons.ac_unit;
+      if (key == 'hot') return Icons.local_fire_department;
+      return null;
+    }
+
+    String? resolveTrailing(MenuCustomizationOption opt) {
+      if (opt.extraPrice > 0) return '+${wkmRupiah(opt.extraPrice)}';
+      return opt.trailingText;
+    }
+
+    final List<Widget> optionWidgets;
+    if (group.layout == 'row' && group.options.length == 2) {
+      optionWidgets = [
+        Row(
+          children: [
+            for (int j = 0; j < group.options.length; j++) ...[
+              Expanded(
+                child: _buildOptionItem(
+                  title: group.options[j].label,
+                  trailingText: resolveTrailing(group.options[j]),
+                  trailingBold: group.options[j].extraPrice > 0,
+                  trailingIcon: resolveIcon(group.options[j].icon),
+                  isMultiSelect: group.allowMultiple,
+                  isSelected: viewModel.isOptionSelected(
+                    group.id,
+                    group.options[j].id,
+                  ),
+                  onTap: () =>
+                      viewModel.selectOption(group.id, group.options[j].id),
+                ),
+              ),
+              if (j < group.options.length - 1) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ];
+    } else {
+      optionWidgets = [
+        for (int j = 0; j < group.options.length; j++) ...[
+          _buildOptionItem(
+            title: group.options[j].label,
+            trailingText: resolveTrailing(group.options[j]),
+            trailingBold: group.options[j].extraPrice > 0,
+            trailingIcon: resolveIcon(group.options[j].icon),
+            isMultiSelect: group.allowMultiple,
+            isSelected: viewModel.isOptionSelected(
+              group.id,
+              group.options[j].id,
+            ),
+            onTap: () => viewModel.selectOption(group.id, group.options[j].id),
+          ),
+          if (j < group.options.length - 1) const SizedBox(height: 8),
+        ],
+      ];
+    }
+
+    return _buildSectionContainer(
+      title: '$index. ${group.title}',
+      badge: badge,
+      children: [
+        ...optionWidgets,
+        if (isMissing) ...[
+          const SizedBox(height: 8),
+          _buildInlineHint(
+            'Pilih ${group.title.toLowerCase()} untuk melanjutkan.',
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _editItemNote() async {
+    final hint = _liveProductType == 'food'
+        ? 'Contoh: cuko dipisah, tanpa bawang, sambal sedikit...'
+        : 'Contoh: es sedikit, tanpa sedotan...';
+    final controller = TextEditingController(text: viewModel.itemNote);
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          title: const Text(
+            'Catatan Pesanan',
+            style: TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: dark,
+            ),
+          ),
+          content: TextField(
+            controller: controller,
+            maxLength: 120,
+            maxLines: 2,
+            autofocus: true,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              color: dark,
+            ),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: WkmColors.hint,
+              ),
+              filled: true,
+              fillColor: bg,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: WkmColors.border),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text(
+                'Batal',
+                style: TextStyle(fontFamily: 'Inter', color: secondaryText),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogCtx, controller.text),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: orange,
+                foregroundColor: Colors.white,
+                elevation: 0,
+              ),
+              child: const Text(
+                'Simpan',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (updated != null && mounted) {
+      viewModel.setItemNote(updated.trim());
+    }
+  }
+
+  /// Section catatan opsional agar pelanggan dapat menambahkan permintaan khusus.
+  Widget _buildNoteSection() {
+    final hasNote = viewModel.itemNote.trim().isNotEmpty;
+    final hint = _liveProductType == 'food'
+        ? 'Tambah permintaan khusus (mis. cuko dipisah, tanpa bawang)...'
+        : 'Tambah permintaan khusus (mis. es sedikit, gula dipisah)...';
+    return _buildSectionContainer(
+      title: 'Catatan Pesanan',
+      badge: 'Opsional',
+      children: [
+        InkWell(
+          onTap: _editItemNote,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: hasNote ? orange : WkmColors.border,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.edit_note,
+                  size: 18,
+                  color: hasNote ? orange : secondaryText,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    hasNote ? viewModel.itemNote : hint,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: hasNote ? dark : WkmColors.hint,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Ringkasan kecil di dekat subtotal supaya user bisa memindai pilihannya
   /// sebelum menambah ke keranjang.
   Widget _buildCustomizationSummary() {
-    final customization = <String>[
-      viewModel.sugarLevel ?? 'Gula belum dipilih',
-      if (viewModel.extraShot == true) 'Extra Shot',
-      viewModel.temperature ?? 'Suhu belum dipilih',
-    ].join(' · ');
+    final parts = <String>[];
+    for (final group in viewModel.customizationGroups) {
+      final selected = viewModel.selectedOptionsForGroup(group.id);
+      if (selected.isEmpty) {
+        if (group.required) {
+          parts.add('${group.title} belum dipilih');
+        }
+      } else {
+        if (group.id == 'extra_shot' &&
+            selected.length == 1 &&
+            selected.first.id == 'no') {
+          continue;
+        }
+        parts.add(selected.map((o) => o.label).join(', '));
+      }
+    }
+    if (viewModel.itemNote.trim().isNotEmpty) {
+      parts.add('Catatan: ${viewModel.itemNote.trim()}');
+    }
+    final customization = parts.isEmpty
+        ? 'Tanpa kustomisasi tambahan'
+        : parts.join(' · ');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -697,7 +975,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.menuName,
+            _liveMenuName,
             style: const TextStyle(
               fontFamily: 'Poppins',
               fontSize: 12,
@@ -1097,8 +1375,25 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
     );
   }
 
-  // RADIO BUTTON INDIKATOR — orange saat dipilih, netral saat tidak.
-  Widget _buildRadioIndicator(bool isSelected) {
+  // RADIO / CHECKBOX INDIKATOR — orange saat dipilih, netral saat tidak.
+  Widget _buildSelectionIndicator(bool isSelected, {bool isMultiSelect = false}) {
+    if (isMultiSelect) {
+      return Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          color: isSelected ? orange : Colors.transparent,
+          border: Border.all(
+            color: isSelected ? orange : WkmColors.disabled,
+            width: 1.6,
+          ),
+        ),
+        child: isSelected
+            ? const Icon(Icons.check, size: 13, color: Colors.white)
+            : null,
+      );
+    }
     return Container(
       width: 18,
       height: 18,
@@ -1132,6 +1427,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
     String? trailingText,
     bool trailingBold = false,
     IconData? trailingIcon,
+    bool isMultiSelect = false,
   }) {
     return InkWell(
       onTap: onTap,
@@ -1160,7 +1456,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
         ),
         child: Row(
           children: [
-            _buildRadioIndicator(isSelected),
+            _buildSelectionIndicator(isSelected, isMultiSelect: isMultiSelect),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1200,7 +1496,10 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
     final validationMessage = viewModel.validateOrder();
 
     if (validationMessage != null) {
-      setState(() => _validationError = validationMessage);
+      setState(() {
+        _validationError = validationMessage;
+        _missingGroupId = viewModel.firstMissingRequiredGroupId();
+      });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -1237,8 +1536,11 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
       return;
     }
 
-    if (_validationError != null) {
-      setState(() => _validationError = null);
+    if (_validationError != null || _missingGroupId != null) {
+      setState(() {
+        _validationError = null;
+        _missingGroupId = null;
+      });
     }
 
     orderViewModel.setOrderType(viewModel.orderType);
@@ -1246,7 +1548,7 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
       orderViewModel.setTableNumber(viewModel.tableNumber);
     }
 
-    if (!widget.isAvailable || (widget.stock != null && widget.stock! <= 0)) {
+    if (!_liveIsAvailable || (_liveStock != null && _liveStock! <= 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Menu sedang tidak tersedia atau stok habis.'),
@@ -1256,27 +1558,39 @@ class _MenuDetailScreenState extends State<MenuDetailScreen> {
       return;
     }
 
-    if (widget.stock != null && viewModel.quantity > widget.stock!) {
+    final remaining = _remainingAddableStock;
+    if (remaining != null && viewModel.quantity > remaining) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Stok tersisa hanya ${widget.stock} porsi.'),
+          content: Text(
+            remaining <= 0
+                ? 'Jumlah di keranjang sudah mencapai batas stok ($_liveStock porsi).'
+                : 'Stok tersisa yang dapat ditambahkan hanya $remaining porsi.',
+          ),
           backgroundColor: WkmColors.danger,
         ),
       );
       return;
     }
 
+    final selectedMap = viewModel.buildSelectedOptionsMap();
     orderViewModel.addItem(
       CartItem(
         menuItemId: widget.menuItemId,
-        maxStock: widget.stock,
-        menuName: widget.menuName,
-        menuImage: widget.menuImage,
+        maxStock: _liveStock,
+        menuName: _liveMenuName,
+        menuImage: _liveMenuImage,
         price: viewModel.basePrice,
-        sugarLevel: viewModel.sugarLevel!,
+        extraPrice: viewModel.extraPrice,
+        sugarLevel: viewModel.sugarLevel ?? '-',
         extraShot: viewModel.extraShot == true,
-        temperature: viewModel.temperature!,
+        temperature: viewModel.temperature ?? '-',
+        selectedOptions: viewModel.isStandardBeverageLayout &&
+                viewModel.extraPrice == 0
+            ? const {}
+            : selectedMap,
         quantity: viewModel.quantity,
+        note: viewModel.itemNote.trim(),
       ),
     );
 

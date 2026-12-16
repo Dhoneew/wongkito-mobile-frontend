@@ -26,6 +26,17 @@ class _CartScreenState extends State<CartScreen> {
 
   final OrderViewModel viewModel = OrderStore.instance.viewModel;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        viewModel.loadPricingConfig();
+        viewModel.refreshAndValidateCartStock();
+      }
+    });
+  }
+
   Future<void> _confirmRemoveItem(CartItem item) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -273,16 +284,17 @@ class _CartScreenState extends State<CartScreen> {
                         color: dark,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${item.temperature}, ${item.sugarLevel}'
-                      '${item.extraShot ? ', Extra Shot (+Rp5.000)' : ''}',
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        color: muted,
+                    if (item.customizationSummary.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        item.customizationSummary,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          color: muted,
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 6),
                     GestureDetector(
                       onTap: () => _editItemNote(item),
@@ -425,7 +437,80 @@ class _CartScreenState extends State<CartScreen> {
                 ),
               ),
               Text(
-                wkmRupiah(viewModel.cartTotal),
+                wkmRupiah(viewModel.cartSubtotal),
+                style: const TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: dark,
+                ),
+              ),
+            ],
+          ),
+          if (viewModel.cartDiscount > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Diskon',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: muted,
+                  ),
+                ),
+                Text(
+                  '-${wkmRupiah(viewModel.cartDiscount)}',
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: WkmColors.success,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (viewModel.taxRate > 0 || viewModel.cartTax > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Pajak (${viewModel.taxRateLabel})',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: muted,
+                  ),
+                ),
+                Text(
+                  wkmRupiah(viewModel.cartTax),
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: dark,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Biaya Layanan',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 13,
+                  color: muted,
+                ),
+              ),
+              Text(
+                wkmRupiah(viewModel.cartServiceCharge),
                 style: const TextStyle(
                   fontFamily: 'Poppins',
                   fontSize: 13,
@@ -443,7 +528,7 @@ class _CartScreenState extends State<CartScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Total Sementara',
+                'Total Pembayaran',
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 14,
@@ -452,7 +537,7 @@ class _CartScreenState extends State<CartScreen> {
                 ),
               ),
               Text(
-                wkmRupiah(viewModel.cartTotal),
+                wkmRupiah(viewModel.cartGrandTotal),
                 style: const TextStyle(
                   fontFamily: 'Poppins',
                   fontSize: 17,

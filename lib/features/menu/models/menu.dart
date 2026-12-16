@@ -1,3 +1,5 @@
+import 'menu_customization.dart';
+
 class MenuCategoryInfo {
   final String id;
   final String label;
@@ -52,6 +54,8 @@ class Menu {
   final bool isAvailable;
   final int stock;
   final bool popular;
+  final String productType;
+  final List<MenuCustomizationGroup> customizationGroups;
 
   const Menu({
     this.id = '',
@@ -65,6 +69,8 @@ class Menu {
     this.isAvailable = true,
     this.stock = 1,
     this.popular = false,
+    this.productType = 'beverage',
+    this.customizationGroups = const [],
   }) : categoryId = categoryId ?? '';
 
   bool get canOrder => isAvailable && stock > 0;
@@ -86,6 +92,7 @@ class Menu {
 
   factory Menu.fromJson(Map<String, dynamic> json) {
     final rawCategory = (json['category'] ?? '').toString();
+    final name = (json['name'] ?? '').toString();
     final isAvailable = json['isAvailable'] != false;
     final stock = json['stock'] is num ? (json['stock'] as num).toInt() : 0;
     final popular = json['popular'] == true;
@@ -93,10 +100,37 @@ class Menu {
         ? 'Stok habis'
         : 'Tersedia · stok $stock';
 
+    final rawProductType = json['productType']?.toString().trim();
+    final productType = (rawProductType != null && rawProductType.isNotEmpty)
+        ? rawProductType.toLowerCase()
+        : MenuCustomizationGroup.inferProductType(
+            categoryId: rawCategory,
+            name: name,
+          );
+
+    final List<MenuCustomizationGroup> customizationGroups;
+    if (json['customizationGroups'] is List) {
+      customizationGroups = (json['customizationGroups'] as List)
+          .whereType<Map>()
+          .map(
+            (e) => MenuCustomizationGroup.fromJson(
+              Map<String, dynamic>.from(e),
+            ),
+          )
+          .where((g) => g.id.isNotEmpty && g.options.isNotEmpty)
+          .toList();
+    } else {
+      customizationGroups = MenuCustomizationGroup.defaultsFor(
+        categoryId: rawCategory,
+        name: name,
+        productType: productType,
+      );
+    }
+
     return Menu(
       id: (json['id'] ?? json['menuItemId'] ?? json['menu_item_id'] ?? '')
           .toString(),
-      name: (json['name'] ?? '').toString(),
+      name: name,
       description: (json['description'] ?? '').toString(),
       price: json['price'] is num ? (json['price'] as num).toInt() : 0,
       note: stockNote,
@@ -106,6 +140,8 @@ class Menu {
       isAvailable: isAvailable,
       stock: stock,
       popular: popular,
+      productType: productType,
+      customizationGroups: customizationGroups,
     );
   }
 }

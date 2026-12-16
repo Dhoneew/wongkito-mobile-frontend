@@ -80,9 +80,14 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? query,
     bool authenticated = true,
+    Map<String, String>? headers,
   }) async =>
-      JsonParser.asMap(
-          await get(path, query: query, authenticated: authenticated));
+      JsonParser.asMap(await get(
+        path,
+        query: query,
+        authenticated: authenticated,
+        headers: headers,
+      ));
 
   /// Helper: respons wajib berupa JSON array.
   Future<List<dynamic>> getList(

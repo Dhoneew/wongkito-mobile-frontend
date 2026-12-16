@@ -54,11 +54,10 @@ void main() {
         for (final detail in order.details) {
           final quantity = detail['quantity'] as int;
           final price = detail['price'] as int;
-          final extraShot = detail['extraShot'] == true ? 5000 : 0;
 
           expect(
             detail['subtotal'],
-            quantity * (price + extraShot),
+            quantity * price,
             reason: 'Subtotal item di ${order.id} tidak konsisten.',
           );
         }

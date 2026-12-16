@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/network/app_services.dart';
 import '../../../core/network/json_parser.dart';
@@ -5,7 +7,7 @@ import '../models/ai_recommendation.dart';
 import '../models/menu.dart';
 import '../models/promo.dart';
 
-class MenuRepository {
+class MenuRepository extends ChangeNotifier {
   static final MenuRepository shared = MenuRepository();
 
   final ApiClient? _customClient;
@@ -25,6 +27,15 @@ class MenuRepository {
   ApiClient get _client => _customClient ?? AppServices.apiClient;
 
   List<Menu> getMenus() => List.unmodifiable(_menus);
+
+  Menu? findMenuById(String id) {
+    final target = id.trim();
+    if (target.isEmpty) return null;
+    for (final menu in _menus) {
+      if (menu.id == target) return menu;
+    }
+    return null;
+  }
 
   List<Promo> getPromos() => List.unmodifiable(_promos);
 
@@ -51,6 +62,7 @@ class MenuRepository {
       '/api/customer/menus',
       query: params.isEmpty ? null : params,
       authenticated: false,
+      headers: const {'Cache-Control': 'no-cache'},
     );
     final rawList = JsonParser.asList(map['menu']);
     final items = rawList
@@ -59,6 +71,7 @@ class MenuRepository {
 
     if (updateCache && params.isEmpty) {
       _menus = items;
+      notifyListeners();
     }
     return items;
   }
@@ -68,8 +81,15 @@ class MenuRepository {
     final map = await _client.getMap(
       '/api/customer/menus/$id',
       authenticated: false,
+      headers: const {'Cache-Control': 'no-cache'},
     );
-    return Menu.fromJson(JsonParser.asMap(map['item']));
+    final item = Menu.fromJson(JsonParser.asMap(map['item']));
+    final index = _menus.indexWhere((m) => m.id == item.id);
+    if (index != -1) {
+      _menus = List<Menu>.from(_menus)..[index] = item;
+      notifyListeners();
+    }
+    return item;
   }
 
   /// GET /api/customer/categories

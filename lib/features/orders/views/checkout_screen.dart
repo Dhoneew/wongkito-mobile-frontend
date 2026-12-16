@@ -28,6 +28,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     super.initState();
     viewModel = widget.viewModel ?? OrderStore.instance.viewModel;
     noteController.text = viewModel.kitchenNote;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        viewModel.loadPricingConfig();
+      }
+    });
   }
 
   @override
@@ -120,6 +125,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _isSubmitting = true);
 
+    final stockError = await viewModel.refreshAndValidateCartStock();
+    if (!mounted) return;
+    if (stockError != null) {
+      setState(() => _isSubmitting = false);
+      _showMessage(stockError, error: true);
+      return;
+    }
+
     if (viewModel.paymentMethod == 'Bayar di Kasir') {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -137,8 +150,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           content: Text(
-            'Estimasi ${wkmRupiah(viewModel.cartTotal)} dengan metode '
-            '${viewModel.paymentMethod}. Total final termasuk pajak/diskon dihitung server.',
+            'Total ${wkmRupiah(viewModel.cartGrandTotal)} dengan metode '
+            '${viewModel.paymentMethod}. Total final termasuk pajak/diskon diverifikasi server.',
             style: const TextStyle(fontFamily: 'Inter', fontSize: 13),
           ),
           actions: [
@@ -499,16 +512,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         color: WkmColors.dark,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${item.temperature}, ${item.sugarLevel}'
-                      '${item.extraShot ? ', Extra Shot (+Rp5.000)' : ''}',
-                      style: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 11,
-                        color: WkmColors.muted,
+                    if (item.customizationSummary.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        item.customizationSummary,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          color: WkmColors.muted,
+                        ),
                       ),
-                    ),
+                    ],
                     if (item.note.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
@@ -714,15 +728,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          _summaryRow('Subtotal', wkmRupiah(viewModel.cartTotal)),
-          _summaryRow('Biaya Layanan', wkmRupiah(0)),
+          _summaryRow('Subtotal', wkmRupiah(viewModel.cartSubtotal)),
+          if (viewModel.cartDiscount > 0)
+            _summaryRow('Diskon', '-${wkmRupiah(viewModel.cartDiscount)}'),
+          if (viewModel.taxRate > 0 || viewModel.cartTax > 0)
+            _summaryRow(
+              'Pajak (${viewModel.taxRateLabel})',
+              wkmRupiah(viewModel.cartTax),
+            ),
+          _summaryRow('Biaya Layanan', wkmRupiah(viewModel.cartServiceCharge)),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Divider(color: WkmColors.border),
           ),
           _summaryRow(
             'Total Pembayaran',
-            wkmRupiah(viewModel.cartTotal),
+            wkmRupiah(viewModel.cartGrandTotal),
             bold: true,
           ),
         ],
@@ -777,7 +798,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ],
         ),
         child: wkmPrimaryButton(
-          label: 'Buat Pesanan  ·  ${wkmRupiah(viewModel.cartTotal)}',
+          label: 'Buat Pesanan  ·  ${wkmRupiah(viewModel.cartGrandTotal)}',
           onPressed: _submit,
           loading: _isSubmitting,
           height: 52,

@@ -155,15 +155,17 @@ void main() {
   });
 
   testWidgets(
-    'extra shot mengubah unit price, ringkasan, dan subtotal realtime',
+    'extra shot gratis mengubah ringkasan tanpa menambah harga dan subtotal',
     (tester) async {
       await _pumpDetail(tester);
       await _tapQuantity(tester, Icons.add);
 
       expect(find.textContaining('Extra Shot'), findsWidgets);
-      await _tapOption(tester, 'Extra Shot (+Rp5.000)');
+      await _tapOption(tester, 'Extra Shot');
 
-      expect(find.text('Rp23.000'), findsWidgets);
+      expect(find.text('Rp23.000'), findsNothing);
+      expect(find.text('Rp18.000'), findsWidgets);
+      expect(find.textContaining('dengan extra shot'), findsOneWidget);
       expect(find.textContaining('Extra Shot'), findsWidgets);
 
       await _tapOption(tester, 'Tidak');
@@ -171,6 +173,7 @@ void main() {
 
       expect(find.text('Rp23.000'), findsNothing);
       expect(find.text('Rp18.000'), findsWidgets);
+      expect(find.textContaining('dengan extra shot'), findsNothing);
     },
   );
 
@@ -182,7 +185,7 @@ void main() {
       await _pumpDetail(tester);
 
       await _tapOption(tester, 'Less Sugar (50%)');
-      await _tapOption(tester, 'Extra Shot (+Rp5.000)');
+      await _tapOption(tester, 'Extra Shot');
       await _tapOption(tester, 'Ice (Dingin)');
       await _tapQuantity(tester, Icons.add);
       await _tapQuantity(tester, Icons.add);
@@ -195,7 +198,7 @@ void main() {
       expect(store.cart.first.extraShot, isTrue);
       expect(store.cart.first.temperature, 'Ice (Dingin)');
       expect(store.cart.first.quantity, 2);
-      expect(store.cart.first.subtotal, 46000);
+      expect(store.cart.first.subtotal, 36000);
 
       expect(
         find.textContaining('Kopi Susu berhasil ditambahkan ke keranjang'),

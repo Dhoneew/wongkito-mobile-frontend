@@ -2,6 +2,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/app_services.dart';
 import '../../../core/network/json_parser.dart';
+import '../../menu/models/menu.dart';
 import '../models/cart_item.dart';
 import '../models/order.dart';
 
@@ -14,6 +15,8 @@ class OrderRepository {
   String _tableNumber = 'Meja 05';
   String _paymentMethod = 'QRIS Demo';
   String _kitchenNote = '';
+  double _taxRate = 0;
+  double _serviceChargeRate = 0;
 
   OrderRepository({ApiClient? apiClient}) : _customClient = apiClient;
 
@@ -33,6 +36,42 @@ class OrderRepository {
   int get cartTotal => _cart.fold(0, (sum, item) => sum + item.subtotal);
 
   int get cartQuantity => _cart.fold(0, (sum, item) => sum + item.quantity);
+
+  double get taxRate => _taxRate;
+  double get serviceChargeRate => _serviceChargeRate;
+
+  int get cartSubtotal => cartTotal;
+  int get cartDiscount => 0;
+
+  /// Rumus identik dengan Backend (`Math.round((subtotal - discount) * (taxRate / 100))`).
+  int get cartTax => _taxRate > 0
+      ? (((cartSubtotal - cartDiscount) * _taxRate) / 100).round()
+      : 0;
+
+  int get cartServiceCharge => _serviceChargeRate > 0
+      ? (((cartSubtotal - cartDiscount) * _serviceChargeRate) / 100).round()
+      : 0;
+
+  int get cartGrandTotal {
+    final total = cartSubtotal - cartDiscount + cartTax + cartServiceCharge;
+    return total < 0 ? 0 : total;
+  }
+
+  /// GET /api/customer/pricing-config
+  /// Mengambil tarif pajak & biaya layanan resmi dari PostgreSQL (`store_settings`).
+  Future<void> fetchPricingConfig() async {
+    final map = await _client.getMap(
+      '/api/customer/pricing-config',
+      authenticated: false,
+      headers: const {'Cache-Control': 'no-cache'},
+    );
+    final pricing = JsonParser.asMap(map['pricing']);
+    final rawTax = pricing['taxRate'];
+    final rawService = pricing['serviceChargeRate'];
+    _taxRate = rawTax is num && rawTax >= 0 ? rawTax.toDouble() : 0;
+    _serviceChargeRate =
+        rawService is num && rawService >= 0 ? rawService.toDouble() : 0;
+  }
 
   // ORDER SETTINGS (hanya dine_in / takeaway & qris / cash)
 
@@ -75,24 +114,108 @@ class OrderRepository {
 
   // CART ACTIONS
 
+  /// Total jumlah porsi untuk satu [menuItemId] di seluruh baris keranjang
+  /// (termasuk variasi gula/suhu berbeda dari menu yang sama).
+  int quantityInCartForMenu(String menuItemId, {CartItem? exclude}) {
+    final target = menuItemId.trim();
+    if (target.isEmpty) return 0;
+    var total = 0;
+    for (final ci in _cart) {
+      if (identical(ci, exclude)) continue;
+      if (ci.menuItemId?.trim() == target) {
+        total += ci.quantity;
+      }
+    }
+    return total;
+  }
+
+  /// Menyelaraskan batas stok (`maxStock`) setiap item keranjang dengan data
+  /// katalog terbaru dari PostgreSQL (`GET /api/customer/menus`).
+  void syncCartWithMenus(List<Menu> menus) {
+    final byId = <String, Menu>{
+      for (final menu in menus)
+        if (menu.id.trim().isNotEmpty) menu.id.trim(): menu,
+    };
+    for (final ci in _cart) {
+      if (ci.isPromo) continue;
+      final id = ci.menuItemId?.trim() ?? '';
+      if (id.isEmpty) continue;
+      final latest = byId[id];
+      if (latest == null) {
+        ci.maxStock = 0;
+      } else {
+        ci.maxStock = latest.isAvailable ? latest.stock : 0;
+      }
+    }
+  }
+
+  /// Memvalidasi seluruh item reguler di keranjang terhadap stok terbaru.
+  /// Mengembalikan pesan error pertama bila ada item habis / melebihi stok.
+  String? validateCartStockAgainst(List<Menu> menus) {
+    syncCartWithMenus(menus);
+    final byId = <String, Menu>{
+      for (final menu in menus)
+        if (menu.id.trim().isNotEmpty) menu.id.trim(): menu,
+    };
+    final totalsByMenuId = <String, int>{};
+    final nameByMenuId = <String, String>{};
+    for (final ci in _cart) {
+      if (ci.isPromo) continue;
+      final id = ci.menuItemId?.trim() ?? '';
+      if (id.isEmpty) continue;
+      totalsByMenuId[id] = (totalsByMenuId[id] ?? 0) + ci.quantity;
+      nameByMenuId[id] = ci.menuName;
+    }
+
+    for (final entry in totalsByMenuId.entries) {
+      final menu = byId[entry.key];
+      final name = menu?.name ?? nameByMenuId[entry.key] ?? 'Menu';
+      if (menu == null || !menu.isAvailable || menu.stock <= 0) {
+        return 'Stok $name sedang habis. Hapus dari keranjang untuk melanjutkan.';
+      }
+      if (entry.value > menu.stock) {
+        return 'Stok $name tersisa ${menu.stock} porsi. Sesuaikan jumlah di keranjang.';
+      }
+    }
+    return null;
+  }
+
   void addItem(CartItem item) {
     if (item.quantity <= 0) return;
 
+    final menuId = item.menuItemId?.trim() ?? '';
     final existingIndex = _cart.indexWhere(
       (existing) => existing.hasSameConfiguration(item),
     );
 
     if (existingIndex != -1) {
       final existing = _cart[existingIndex];
-      final nextQty = existing.quantity + item.quantity;
-      if (existing.maxStock != null && nextQty > existing.maxStock!) {
-        existing.quantity = existing.maxStock!;
+      if (item.maxStock != null) {
+        existing.maxStock = item.maxStock;
+      }
+      final effectiveMax = existing.maxStock;
+      if (effectiveMax != null) {
+        final otherQty = menuId.isNotEmpty
+            ? quantityInCartForMenu(menuId, exclude: existing)
+            : 0;
+        final allowedForLine = effectiveMax - otherQty;
+        if (allowedForLine <= 0) return;
+        final nextQty = existing.quantity + item.quantity;
+        existing.quantity = nextQty > allowedForLine ? allowedForLine : nextQty;
       } else {
-        existing.quantity = nextQty;
+        existing.quantity = existing.quantity + item.quantity;
       }
       return;
     }
 
+    if (item.maxStock != null) {
+      final otherQty = menuId.isNotEmpty ? quantityInCartForMenu(menuId) : 0;
+      final allowed = item.maxStock! - otherQty;
+      if (allowed <= 0) return;
+      if (item.quantity > allowed) {
+        item.quantity = allowed;
+      }
+    }
     _cart.add(item);
   }
 
@@ -105,8 +228,17 @@ class OrderRepository {
       _cart.remove(item);
       return;
     }
-    if (item.maxStock != null && quantity > item.maxStock!) {
-      item.quantity = item.maxStock!;
+    if (item.maxStock != null) {
+      final menuId = item.menuItemId?.trim() ?? '';
+      final otherQty = menuId.isNotEmpty
+          ? quantityInCartForMenu(menuId, exclude: item)
+          : 0;
+      final allowed = item.maxStock! - otherQty;
+      if (allowed <= 0) {
+        _cart.remove(item);
+        return;
+      }
+      item.quantity = quantity > allowed ? allowed : quantity;
       return;
     }
     item.quantity = quantity;
@@ -280,5 +412,7 @@ class OrderRepository {
     _tableNumber = 'Meja 05';
     _paymentMethod = 'QRIS Demo';
     _kitchenNote = '';
+    _taxRate = 0;
+    _serviceChargeRate = 0;
   }
 }
