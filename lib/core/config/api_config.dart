@@ -14,7 +14,7 @@
 /// diberikan oleh developer melalui `--dart-define`.
 class ApiConfig {
   /// Default untuk Android Emulator (alias loopback host mesin dev).
-  static const String androidEmulatorBaseUrl = 'http://10.0.2.2:4000';
+  static const String androidEmulatorBaseUrl = 'https://wongkito-backend.onrender.com';
 
   /// Nilai dari `--dart-define=API_BASE_URL=...` (kosong jika tidak diisi).
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
@@ -22,7 +22,7 @@ class ApiConfig {
   /// Timeout default untuk setiap request HTTP.
   static const Duration defaultTimeout = Duration(seconds: 15);
 
-  /// Base URL tanpa trailing slash, contoh: `http://10.0.2.2:4000`.
+  /// Base URL tanpa trailing slash, contoh: `https://wongkito-backend.onrender.com`.
   final String baseUrl;
 
   /// Batas waktu tunggu setiap request.

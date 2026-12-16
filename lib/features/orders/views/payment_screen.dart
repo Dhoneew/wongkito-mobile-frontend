@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -45,11 +46,13 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
   int _remainingSeconds = 0;
   bool _isInitialLoading = false;
   bool _isChecking = false;
+  bool _manualCheckFeedbackPending = false;
   bool _isSimulating = false;
   bool _isCancelling = false;
   bool _navigatedSuccess = false;
   bool _allowPop = false;
   String? _statusError;
+  String? _loggedSandboxQrOrderId;
 
   @override
   void initState() {
@@ -58,6 +61,7 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
     final existing = viewModel.getOrderById(widget.orderId);
     _isInitialLoading = existing == null;
     _syncRemainingFromOrder(existing);
+    _logSandboxQrUrlOnce(existing);
     if (widget.enableAutoPolling) {
       _startTimers();
     }
@@ -66,6 +70,17 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
         _checkStatus(silent: existing != null);
       }
     });
+  }
+
+  void _logSandboxQrUrlOnce(Order? order) {
+    if (!kDebugMode || _loggedSandboxQrOrderId == widget.orderId) return;
+    final payment = order?.payment;
+    if (payment == null || payment.provider != 'midtrans_sandbox') return;
+    final qrImageUrl = payment.qrImageUrl?.trim() ?? '';
+    if (qrImageUrl.isEmpty) return;
+    _loggedSandboxQrOrderId = widget.orderId;
+    final label = order?.orderNumber ?? widget.orderId;
+    debugPrint('[QRIS SANDBOX] $label URL: $qrImageUrl');
   }
 
   void _syncRemainingFromOrder(Order? order) {
@@ -95,8 +110,22 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
     });
   }
 
-  Future<void> _checkStatus({bool silent = false}) async {
-    if (!mounted || _isChecking || _navigatedSuccess) return;
+  Future<void> _checkStatus({
+    bool silent = false,
+    bool userInitiated = false,
+  }) async {
+    if (!mounted || _navigatedSuccess) return;
+    if (_isChecking) {
+      if (userInitiated) {
+        _manualCheckFeedbackPending = true;
+        if (_statusError != null) {
+          setState(() => _statusError = null);
+        }
+      }
+      return;
+    }
+
+    _manualCheckFeedbackPending = false;
     if (!silent) {
       setState(() {
         _isChecking = true;
@@ -109,6 +138,10 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
     final updated = await viewModel.loadOrderDetail(widget.orderId);
     if (!mounted) return;
 
+    final shouldShowManualFeedback =
+        userInitiated || _manualCheckFeedbackPending;
+    _manualCheckFeedbackPending = false;
+
     setState(() {
       _isInitialLoading = false;
       _isChecking = false;
@@ -118,6 +151,7 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
       } else {
         _statusError = null;
         _syncRemainingFromOrder(updated);
+        _logSandboxQrUrlOnce(updated);
       }
     });
 
@@ -128,6 +162,14 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
       _stopTimers();
       _navigatedSuccess = true;
       _allowPop = true;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Pembayaran berhasil dikonfirmasi.'),
+            backgroundColor: WkmColors.success,
+          ),
+        );
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
@@ -137,10 +179,25 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
       return;
     }
 
-    if (updated.isCancelled ||
+    final isTerminal = updated.isCancelled ||
         (payment != null &&
-            (payment.isExpired || payment.isFailed || payment.isCancelled))) {
+            (payment.isExpired || payment.isFailed || payment.isCancelled));
+    if (isTerminal) {
       _stopTimers();
+      return;
+    }
+
+    if (shouldShowManualFeedback) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Pembayaran belum diterima. Silakan selesaikan pembayaran melalui aplikasi pembayaran Anda.',
+            ),
+            backgroundColor: WkmColors.dark,
+          ),
+        );
     }
   }
 
@@ -485,8 +542,9 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
                           SizedBox(
                             height: 44,
                             child: OutlinedButton(
-                              onPressed:
-                                  _isChecking ? null : () => _checkStatus(),
+                              onPressed: _isChecking
+                                  ? null
+                                  : () => _checkStatus(userInitiated: true),
                               style: OutlinedButton.styleFrom(
                                 side: const BorderSide(color: WkmColors.border),
                                 shape: RoundedRectangleBorder(
@@ -511,7 +569,9 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
                             label: _isChecking
                                 ? 'Memeriksa Status...'
                                 : 'Cek Status Pembayaran',
-                            onPressed: isTerminal ? null : () => _checkStatus(),
+                            onPressed: isTerminal
+                                ? null
+                                : () => _checkStatus(userInitiated: true),
                             loading: _isChecking,
                             height: 48,
                           ),
@@ -706,6 +766,9 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
   }) {
     final qrImageUrl = payment?.qrImageUrl?.trim() ?? '';
     final qrString = payment?.qrString?.trim() ?? '';
+    final isSandboxDebug = kDebugMode &&
+        payment?.provider == 'midtrans_sandbox' &&
+        qrImageUrl.isNotEmpty;
     final isTerminal = isExpired || isFailed || isCancelled;
 
     return Container(
@@ -846,6 +909,29 @@ class _PaymentCodeScreenState extends State<PaymentCodeScreen> {
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                   color: WkmColors.orange,
+                ),
+              ),
+            ),
+          ],
+          if (!isTerminal && isSandboxDebug) ...[
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: qrImageUrl));
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(content: Text('URL QR Sandbox disalin.')),
+                  );
+              },
+              icon: const Icon(Icons.link, size: 16, color: WkmColors.dark),
+              label: const Text(
+                'Salin URL QR (Sandbox)',
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: WkmColors.dark,
                 ),
               ),
             ),

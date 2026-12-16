@@ -359,5 +359,132 @@ void main() {
       expect(simulateCalled, isTrue);
       expect(find.byType(OrderSuccessScreen), findsOneWidget);
     });
+
+    testWidgets(
+      '12. Cek status manual saat masih pending menampilkan SnackBar tanpa error jaringan',
+      (tester) async {
+        final mock = MockBackendHelper.createClient(
+          (_) async => MockBackendHelper.jsonResponse({
+            'order': MockBackendHelper.sampleOrderJson(
+              id: 'ord-pending-manual',
+              orderNumber: 'WK-903',
+              paymentMethod: 'qris',
+              status: 'pending',
+              paymentStatus: 'unpaid',
+              paymentTxStatus: 'pending',
+              total: 24200,
+              qrImageUrl: null,
+              qrString: '000201010212REALMIDTRANS',
+              remainingSeconds: 800,
+            ),
+          }),
+        );
+        final repo = OrderRepository(apiClient: mock.client);
+        final vm = OrderViewModel(repo);
+        repo.upsertOrder(
+          Order.fromBackendJson(
+            MockBackendHelper.sampleOrderJson(
+              id: 'ord-pending-manual',
+              orderNumber: 'WK-903',
+              paymentMethod: 'qris',
+              total: 24200,
+              qrImageUrl: null,
+              qrString: '000201010212REALMIDTRANS',
+              remainingSeconds: 800,
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PaymentCodeScreen(
+              orderId: 'ord-pending-manual',
+              totalAmount: 24200,
+              viewModel: vm,
+              enableAutoPolling: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tidak ada SnackBar saat layar baru terbuka.
+        expect(find.byType(SnackBar), findsNothing);
+
+        final checkButton = find.text('Cek Status Pembayaran');
+        await tester.scrollUntilVisible(
+          checkButton,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PaymentCodeScreen), findsOneWidget);
+        expect(find.text('Menunggu Pembayaran'), findsOneWidget);
+        expect(
+          find.text(
+            'Pembayaran belum diterima. Silakan selesaikan pembayaran melalui aplikasi pembayaran Anda.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.error_outline), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '13. Auto-polling 5 detik saat masih pending tidak memunculkan SnackBar berulang',
+      (tester) async {
+        var pollCount = 0;
+        final mock = MockBackendHelper.createClient((_) async {
+          pollCount++;
+          return MockBackendHelper.jsonResponse({
+            'order': MockBackendHelper.sampleOrderJson(
+              id: 'ord-pending-poll',
+              orderNumber: 'WK-904',
+              paymentMethod: 'qris',
+              status: 'pending',
+              paymentStatus: 'unpaid',
+              paymentTxStatus: 'pending',
+              total: 24200,
+              qrImageUrl: null,
+              remainingSeconds: 800,
+            ),
+          });
+        });
+        final repo = OrderRepository(apiClient: mock.client);
+        final vm = OrderViewModel(repo);
+        repo.upsertOrder(
+          Order.fromBackendJson(
+            MockBackendHelper.sampleOrderJson(
+              id: 'ord-pending-poll',
+              orderNumber: 'WK-904',
+              paymentMethod: 'qris',
+              total: 24200,
+              qrImageUrl: null,
+              remainingSeconds: 800,
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PaymentCodeScreen(
+              orderId: 'ord-pending-poll',
+              totalAmount: 24200,
+              viewModel: vm,
+              enableAutoPolling: true,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 11));
+
+        expect(pollCount, greaterThanOrEqualTo(3));
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byIcon(Icons.error_outline), findsNothing);
+      },
+    );
   });
 }
